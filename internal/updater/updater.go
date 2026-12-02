@@ -22,8 +22,8 @@ import (
 	"time"
 )
 
-const API = "https://api.github.com/repos/Microck/wallapop-cli/releases/latest"
-const downloadBase = "https://github.com/Microck/wallapop-cli/releases/download/"
+const API = "https://api.github.com/repos/MohammadErfan-Jabbari/wallapop-cli/releases/latest"
+const downloadBase = "https://github.com/MohammadErfan-Jabbari/wallapop-cli/releases/download/"
 const maxArchive = 128 << 20
 
 var versionPattern = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
@@ -100,7 +100,7 @@ func Manager(executable string) []string {
 	case strings.Contains(p, "/node_modules/wallapop-cli/"):
 		return []string{"npm", "install", "-g", "wallapop-cli@latest"}
 	case strings.Contains(p, "/caskroom/wallapop/") || strings.Contains(p, "/cellar/wallapop/"):
-		return []string{"brew", "upgrade", "--cask", "Microck/tap/wallapop"}
+		return []string{"brew", "upgrade", "--cask", "MohammadErfan-Jabbari/tap/wallapop"}
 	case strings.Contains(p, "/scoop/apps/wallapop/"):
 		return []string{"scoop", "update", "wallapop"}
 	case p == "/usr/bin/wallapop":
@@ -255,5 +255,5 @@ func Replace(path string, binary []byte) error {
 func Client() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = 30 * time.Second
-	return &http.Client{Transport: transport}
+	return &http.Client{Transport: transport, Timeout: 2 * time.Minute}
 }

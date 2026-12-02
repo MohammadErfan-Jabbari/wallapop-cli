@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -130,6 +131,28 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestForkIdentityAndClientTimeout(t *testing.T) {
+	const wantRepo = "MohammadErfan-Jabbari/wallapop-cli"
+	if API != "https://api.github.com/repos/"+wantRepo+"/releases/latest" {
+		t.Fatalf("API = %q, want fork repo %s", API, wantRepo)
+	}
+	if downloadBase != "https://github.com/"+wantRepo+"/releases/download/" {
+		t.Fatalf("downloadBase = %q, want fork repo %s", downloadBase, wantRepo)
+	}
+	for _, s := range []string{API, downloadBase} {
+		if strings.Contains(strings.ToLower(s), "microck") {
+			t.Fatalf("updater URL still references upstream: %q", s)
+		}
+	}
+	brewCmd := strings.Join(Manager("/opt/homebrew/Caskroom/wallapop/1.0.0/wallapop"), " ")
+	if !strings.Contains(brewCmd, "MohammadErfan-Jabbari/tap/wallapop") || strings.Contains(strings.ToLower(brewCmd), "microck") {
+		t.Fatalf("brew manager command = %q, want fork tap without upstream reference", brewCmd)
+	}
+	if Client().Timeout <= 0 {
+		t.Fatalf("Client().Timeout = %v, want positive overall timeout", Client().Timeout)
+	}
+}
+
 func TestInstallVerifiesBeforeReplacing(t *testing.T) {
 	var archive bytes.Buffer
 	g := gzip.NewWriter(&archive)
@@ -150,11 +173,11 @@ func TestInstallVerifiesBeforeReplacing(t *testing.T) {
 		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			var data []byte
 			switch req.URL.Path {
-			case "/repos/Microck/wallapop-cli/releases/latest":
+			case "/repos/MohammadErfan-Jabbari/wallapop-cli/releases/latest":
 				data = []byte(`{"tag_name":"v0.2.0"}`)
-			case "/Microck/wallapop-cli/releases/download/v0.2.0/checksums.txt":
+			case "/MohammadErfan-Jabbari/wallapop-cli/releases/download/v0.2.0/checksums.txt":
 				data = []byte(sums)
-			case "/Microck/wallapop-cli/releases/download/v0.2.0/" + name:
+			case "/MohammadErfan-Jabbari/wallapop-cli/releases/download/v0.2.0/" + name:
 				data = archive.Bytes()
 				if tampered {
 					data = []byte("tampered")

@@ -45,7 +45,7 @@ changelog:
 
 release:
   github:
-    owner: Microck
+    owner: MohammadErfan-Jabbari
     name: wallapop-cli
   draft: false
   prerelease: auto
@@ -53,11 +53,11 @@ release:
 homebrew_casks:
   - name: wallapop
     repository:
-      owner: Microck
+      owner: MohammadErfan-Jabbari
       name: homebrew-tap
       # The Actions GITHUB_TOKEN cannot write to another repo.
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    homepage: https://github.com/Microck/wallapop-cli
+    homepage: https://github.com/MohammadErfan-Jabbari/wallapop-cli
     description: Terminal CLI for Wallapop
     license: MIT
     # The binary is not notarized, so Gatekeeper would kill it on first run
@@ -72,20 +72,20 @@ homebrew_casks:
 scoops:
   - name: wallapop
     repository:
-      owner: Microck
+      owner: MohammadErfan-Jabbari
       name: scoop-bucket
       token: "{{ .Env.SCOOP_BUCKET_GITHUB_TOKEN }}"
-    homepage: https://github.com/Microck/wallapop-cli
+    homepage: https://github.com/MohammadErfan-Jabbari/wallapop-cli
     description: Terminal CLI for Wallapop
     license: MIT
 
 aurs:
   - name: wallapop-cli-bin
-    homepage: https://github.com/Microck/wallapop-cli
+    homepage: https://github.com/MohammadErfan-Jabbari/wallapop-cli
     description: Terminal CLI for Wallapop
     license: MIT
     maintainers:
-      - Microck <microck at users dot noreply dot github dot com>
+      - MohammadErfan-Jabbari <MohammadErfan-Jabbari at users dot noreply dot github dot com>
     private_key: "{{ .Env.AUR_SSH_PRIVATE_KEY }}"
     git_url: ssh://aur@aur.archlinux.org/wallapop-cli-bin.git
     skip_upload: auto
@@ -99,5 +99,5 @@ aurs:
       install -Dm755 "./wallapop" "${pkgdir}/usr/bin/wallapop"
       install -Dm644 "./LICENSE" "${pkgdir}/usr/share/licenses/wallapop-cli-bin/LICENSE"
     commit_author:
-      name: Microck
-      email: microck@users.noreply.github.com
+      name: MohammadErfan-Jabbari
+      email: MohammadErfan-Jabbari@users.noreply.github.com

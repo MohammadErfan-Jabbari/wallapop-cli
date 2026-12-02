@@ -3,9 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Microck/wallapop-cli/releases"><img src="https://img.shields.io/github/v/release/Microck/wallapop-cli?display_name=tag&style=flat-square&label=release&color=000000" alt="release badge"></a>
-  <a href="https://www.npmjs.com/package/wallapop-cli"><img src="https://img.shields.io/npm/dt/wallapop-cli?style=flat-square&label=downloads&color=000000" alt="npm downloads"></a>
-  <a href="https://github.com/Microck/wallapop-cli/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Microck/wallapop-cli/ci.yml?branch=main&style=flat-square&label=ci&color=000000" alt="ci badge"></a>
+  <a href="https://github.com/MohammadErfan-Jabbari/wallapop-cli/releases"><img src="https://img.shields.io/github/v/release/MohammadErfan-Jabbari/wallapop-cli?display_name=tag&style=flat-square&label=release&color=000000" alt="release badge"></a>
+  <a href="https://github.com/MohammadErfan-Jabbari/wallapop-cli/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MohammadErfan-Jabbari/wallapop-cli/ci.yml?branch=main&style=flat-square&label=ci&color=000000" alt="ci badge"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-mit-000000?style=flat-square" alt="license badge"></a>
 </p>
 
@@ -17,7 +16,9 @@ https://github.com/user-attachments/assets/015cb7d9-4363-4f9d-90e0-e6598e996f97
 
 `wallapop` is a terminal cli for wallapop that lets you search with every filter the web has, watch searches, items, and sellers for changes, and chat with sellers, all from your own account. it compiles to one static Go binary. output is json by default so everything pipes into `jq`. `--format pretty` is for humans.
 
-[documentation](https://wallapop.micr.dev/docs) | [command demos](https://wallapop.micr.dev/docs/examples) | [npm](https://www.npmjs.com/package/wallapop-cli) | [github](https://github.com/Microck/wallapop-cli)
+This repository is a fork of [Microck/wallapop-cli](https://github.com/Microck/wallapop-cli) maintained for Wallopy, adding `user extra-info`, `offer accept`, and `offer counter`.
+
+[github](https://github.com/MohammadErfan-Jabbari/wallapop-cli) | [upstream](https://github.com/Microck/wallapop-cli) | [upstream docs](https://wallapop.micr.dev/docs) | [command demos](https://wallapop.micr.dev/docs/examples)
 
 ![search demo](images/demos/search.gif)
 
@@ -27,57 +28,24 @@ if you already use wallapop and want it in the terminal, this cli gives you a pr
 
 ## quickstart
 
-### linux or macos
+### build and install from this fork
 
-install the binary with curl:
+Clone this fork and build a single binary with the pinned Galleton session engine bundled (requires Go 1.25 or newer):
 
 ```bash
-curl -fsSL https://wallapop.micr.dev/install.sh | sh
+git clone https://github.com/MohammadErfan-Jabbari/wallapop-cli && cd wallapop-cli
+make build     # writes bin/wallapop
+make install   # installs into GOPATH/bin
 wallapop --version
 ```
 
-the installer places `wallapop` in `~/.local/bin` (override with `WALLAPOP_INSTALL_DIR`).
+Upstream prebuilt packages (Homebrew, Scoop, npm, AUR, and the curl installer) track [Microck/wallapop-cli](https://github.com/Microck/wallapop-cli) and do not include this fork's commands.
 
-### windows
-
-install via scoop:
-
-```powershell
-scoop bucket add microck https://github.com/Microck/scoop-bucket
-scoop install wallapop
-wallapop --version
-```
-
-### using a package manager
-
-```bash
-# homebrew
-brew install Microck/tap/wallapop
-
-# npm
-npm install -g wallapop-cli
-
-# arch linux (aur)
-yay -S wallapop-cli-bin
-```
-
-### go install
-
-```bash
-go install github.com/Microck/wallapop-cli/cmd/wallapop@latest
-wallapop --version
-```
-
-release binaries include the pinned Galleton session engine; there is no separate install.
-`go install` source builds prepare that same pinned engine on their first authenticated use,
-using the Go toolchain and module cache (network is needed only if the module is not cached).
-For a fully bundled source build, clone this repository and run `make install`.
-
-every release ships `checksums.txt` with a github provenance attestation:
+To verify a release from this fork when releases are published:
 
 ```sh
-gh release download --repo Microck/wallapop-cli --pattern checksums.txt
-gh attestation verify checksums.txt --repo Microck/wallapop-cli
+gh release download --repo MohammadErfan-Jabbari/wallapop-cli --pattern checksums.txt
+gh attestation verify checksums.txt --repo MohammadErfan-Jabbari/wallapop-cli
 ```
 
 check that the install works:
@@ -281,17 +249,17 @@ command = ["~/bin/on-wallapop-event"]   # event json on stdin
 ## building from source
 
 ```bash
-git clone https://github.com/Microck/wallapop-cli && cd wallapop-cli
+git clone https://github.com/MohammadErfan-Jabbari/wallapop-cli && cd wallapop-cli
 make build     # bin/wallapop
 make check     # vet, staticcheck, tests, gofmt
 ```
 
 ## documentation
 
-full docs live at [wallapop.micr.dev/docs](https://wallapop.micr.dev/docs). install, the cookie export walkthrough, the command reference generated from the binary, exit codes, sinks, and scheduling. the site source is in `docs-site`.
+full upstream docs live at [wallapop.micr.dev/docs](https://wallapop.micr.dev/docs). install, the cookie export walkthrough, the command reference generated from the binary, exit codes, sinks, and scheduling. the site source is in `docs-site`.
 
 - [docs/cli-spec.md](docs/cli-spec.md): the interface contract and every endpoint the cli uses
-- [CONTEXT.md](CONTEXT.md): vocabulary
+- [AGENTS.md](AGENTS.md): vocabulary and fork instructions
 - [docs/adr](docs/adr): decisions
 
 ## contributing

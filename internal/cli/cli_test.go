@@ -302,7 +302,7 @@ func TestSearchMapsFlagsToWallapopQueryAndPaginates(t *testing.T) {
 	if reqs[1].Query.Get("next_page") != "page2" {
 		t.Errorf("second page did not pass next_page token: %v", reqs[1].Query)
 	}
-	if reqs[0].UA != "wallapop-cli/test (+https://github.com/Microck/wallapop-cli)" {
+	if reqs[0].UA != "wallapop-cli/test (+https://github.com/MohammadErfan-Jabbari/wallapop-cli)" {
 		t.Errorf("user agent %q", reqs[0].UA)
 	}
 }
