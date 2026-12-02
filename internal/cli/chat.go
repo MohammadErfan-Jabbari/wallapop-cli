@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -37,9 +38,17 @@ Examples:
 	return cmd
 }
 
+const maxResolvePages = 10
+
 // resolveConversation finds a conversation by hash, prefix or item hash. Full
-// hashes are tried directly first; everything else scans the first inbox pages.
+// hashes are tried directly first; everything else scans active inbox pages
+// (and archived pages when active yields no match) so cross-page prefix
+// collisions and archived conversations are handled cleanly.
 func (a *App) resolveConversation(ctx context.Context, ref string) (wallapop.Conversation, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return wallapop.Conversation{}, output.Usagef("CONV cannot be empty")
+	}
 	if wallapop.IsHash(ref) {
 		conv, err := a.Client.Conversation(ctx, ref)
 		if err == nil {
@@ -50,22 +59,15 @@ func (a *App) resolveConversation(ctx context.Context, ref string) (wallapop.Con
 			return wallapop.Conversation{}, err
 		}
 	}
-	var matches []wallapop.Conversation
-	from := ""
-	for page := 0; page < 3; page++ {
-		inbox, err := a.Client.Inbox(ctx, false, 30, 1, from)
+	matches, err := a.scanInbox(ctx, false, ref)
+	if err != nil {
+		return wallapop.Conversation{}, err
+	}
+	if len(matches) == 0 {
+		matches, err = a.scanInbox(ctx, true, ref)
 		if err != nil {
 			return wallapop.Conversation{}, err
 		}
-		for _, c := range inbox.Conversations {
-			if strings.HasPrefix(c.Hash, ref) || c.Item.Hash == ref {
-				matches = append(matches, c)
-			}
-		}
-		if inbox.NextFrom == "" || len(matches) > 0 {
-			break
-		}
-		from = inbox.NextFrom
 	}
 	switch len(matches) {
 	case 0:
@@ -78,6 +80,34 @@ func (a *App) resolveConversation(ctx context.Context, ref string) (wallapop.Con
 		hashes = append(hashes, m.Hash)
 	}
 	return wallapop.Conversation{}, output.Usagef("%q matches several conversations: %s", ref, strings.Join(hashes, ", "))
+}
+
+func (a *App) scanInbox(ctx context.Context, archived bool, ref string) ([]wallapop.Conversation, error) {
+	var matches []wallapop.Conversation
+	seen := make(map[string]bool)
+	seenPages := make(map[string]bool)
+	from := ""
+	for page := 0; page < maxResolvePages; page++ {
+		inbox, err := a.Client.Inbox(ctx, archived, 30, 1, from)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range inbox.Conversations {
+			if seen[c.Hash] {
+				continue
+			}
+			if strings.HasPrefix(c.Hash, ref) || c.Item.Hash == ref {
+				seen[c.Hash] = true
+				matches = append(matches, c)
+			}
+		}
+		if inbox.NextFrom == "" || seenPages[inbox.NextFrom] {
+			break
+		}
+		seenPages[inbox.NextFrom] = true
+		from = inbox.NextFrom
+	}
+	return matches, nil
 }
 
 type inboxView wallapop.Inbox
@@ -212,6 +242,9 @@ func (a *App) chatShowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "show CONV", Short: "Show a conversation's messages, oldest first", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if limit < 0 {
+				return output.Usagef("--limit must be 0 or greater")
+			}
 			if err := a.requireSession(); err != nil {
 				return err
 			}
@@ -222,7 +255,9 @@ func (a *App) chatShowCmd() *cobra.Command {
 			}
 			// The BFF embeds the newest 30; page backwards until limit is met.
 			from := conv.NextFrom
-			for len(conv.Messages) < limit && from != "" {
+			seenPages := make(map[string]bool)
+			for len(conv.Messages) < limit && from != "" && !seenPages[from] {
+				seenPages[from] = true
 				older, next, err := a.Client.OlderMessages(ctx, conv.Hash, from, 30)
 				if err != nil {
 					return err
@@ -233,13 +268,15 @@ func (a *App) chatShowCmd() *cobra.Command {
 				conv.Messages = append(older, conv.Messages...)
 				from = next
 			}
-			if len(conv.Messages) > limit {
-				conv.Messages = conv.Messages[len(conv.Messages)-limit:]
-			}
+			// Mark read before truncating to --limit so --limit 0 or --limit 1
+			// (when the newest message is FromSelf) still sees unread peer messages.
 			if conv.Unread > 0 && !noMarkRead {
 				if err := a.markRead(ctx, conv); err != nil {
 					fmt.Fprintf(a.Stderr, "wallapop: could not mark as read: %v\n", err)
 				}
+			}
+			if len(conv.Messages) > limit {
+				conv.Messages = conv.Messages[len(conv.Messages)-limit:]
 			}
 			if hydrateOffers {
 				a.Client.HydrateOffers(ctx, conv.Messages)
@@ -291,6 +328,9 @@ func (a *App) chatSendCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if strings.TrimSpace(text) == "" {
+				return output.Usagef("message text cannot be empty")
+			}
 			ctx := cmd.Context()
 			conv, err := a.resolveConversation(ctx, args[0])
 			if err != nil {
@@ -321,6 +361,9 @@ func (a *App) chatStartCmd() *cobra.Command {
 			text, err := a.readArgOrStdin(args[1])
 			if err != nil {
 				return err
+			}
+			if strings.TrimSpace(text) == "" {
+				return output.Usagef("message text cannot be empty")
 			}
 			ctx := cmd.Context()
 			itemHash, err := a.Client.ResolveItemHash(ctx, args[0])
@@ -356,8 +399,30 @@ func (a *App) chatStartCmd() *cobra.Command {
 	}
 }
 
+func stdinEmpty(r io.Reader) bool {
+	if r == nil {
+		return true
+	}
+	if lr, ok := r.(interface{ Len() int }); ok {
+		return lr.Len() == 0
+	}
+	if f, ok := r.(*os.File); ok {
+		fi, err := f.Stat()
+		if err != nil {
+			return false
+		}
+		if fi.Mode().IsRegular() && fi.Size() == 0 {
+			return true
+		}
+		if devNull, err := os.Stat(os.DevNull); err == nil && os.SameFile(fi, devNull) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) chatOpenCmd() *cobra.Command {
-	var hydrateOffers bool
+	var hydrateOffers, noMarkRead bool
 	cmd := &cobra.Command{
 		Use:   "open CONV",
 		Short: "Line-mode chat: streams incoming messages, sends what you type",
@@ -366,9 +431,29 @@ incoming messages while each line you type is sent. /quit or Ctrl-D exits.
 With --format jsonl, incoming messages are printed as JSON objects instead.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("format") && a.Printer.Format != output.Pretty && a.Printer.Format != output.JSONL {
+				return output.Usagef("chat open streams live messages and supports only --format pretty or --format jsonl")
+			}
+			if stdinEmpty(a.Stdin) {
+				return output.Usagef("chat open needs an open stdin stream (use `wallapop chat show` for one-shot reads)")
+			}
 			if err := a.requireSession(); err != nil {
 				return err
 			}
+			lines := make(chan string, 1)
+			stdinEOF := make(chan struct{})
+			go func() {
+				sc := bufio.NewScanner(a.Stdin)
+				readAny := false
+				for sc.Scan() {
+					readAny = true
+					lines <- sc.Text()
+				}
+				if !readAny {
+					close(stdinEOF)
+				}
+				close(lines)
+			}()
 			ctx, cancel := context.WithCancel(cmd.Context())
 			defer cancel()
 			conv, err := a.resolveConversation(ctx, args[0])
@@ -379,6 +464,11 @@ With --format jsonl, incoming messages are printed as JSON objects instead.`,
 			if err != nil {
 				return err
 			}
+			select {
+			case <-stdinEOF:
+				return output.Usagef("chat open needs an open stdin stream (use `wallapop chat show` for one-shot reads)")
+			default:
+			}
 			jsonl := a.Printer.Format == output.JSONL
 			if !jsonl {
 				if hydrateOffers {
@@ -387,8 +477,10 @@ With --format jsonl, incoming messages are printed as JSON objects instead.`,
 				convView(conv).Pretty(a.Stdout, a.Printer.Color)
 				fmt.Fprintln(a.Stderr, output.Dim("type a message and press enter; /quit to leave", a.Printer.Color))
 			}
-			if conv.Unread > 0 {
-				_ = ch.MarkRead(ctx, conv)
+			if conv.Unread > 0 && !noMarkRead {
+				if err := ch.MarkRead(ctx, conv); err != nil {
+					fmt.Fprintf(a.Stderr, "wallapop: could not mark as read: %v\n", err)
+				}
 			}
 			// Receipts go to a worker rather than the receive loop. Subscribe
 			// calls the callback serially, so a slow message-action POST would
@@ -432,9 +524,11 @@ With --format jsonl, incoming messages are printed as JSON objects instead.`,
 					// there. Acknowledge this one too, the way opening the
 					// conversation does, or the sender watches "received" for
 					// the life of the session.
-					select {
-					case receipts <- in:
-					default:
+					if !noMarkRead {
+						select {
+						case receipts <- in:
+						default:
+						}
 					}
 				})
 				// Subscribe has returned, so no further sends are possible and
@@ -456,14 +550,6 @@ With --format jsonl, incoming messages are printed as JSON objects instead.`,
 				<-subErr
 				receiptsDone.Wait()
 				stop.Stop()
-			}()
-			lines := make(chan string)
-			go func() {
-				sc := bufio.NewScanner(a.Stdin)
-				for sc.Scan() {
-					lines <- sc.Text()
-				}
-				close(lines)
 			}()
 			for {
 				select {
@@ -495,6 +581,7 @@ With --format jsonl, incoming messages are printed as JSON objects instead.`,
 		},
 	}
 	cmd.Flags().BoolVar(&hydrateOffers, "hydrate-offers", false, "fetch offer status cards via the delivery endpoint")
+	cmd.Flags().BoolVar(&noMarkRead, "no-mark-read", false, "do not mark the conversation or incoming messages as read")
 	return cmd
 }
 
@@ -507,22 +594,18 @@ func (a *App) chatArchiveCmd() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			hash := args[0]
-			if !wallapop.IsHash(hash) {
-				conv, err := a.resolveConversation(ctx, hash)
-				if err != nil {
-					return err
-				}
-				hash = conv.Hash
+			conv, err := a.resolveConversation(ctx, args[0])
+			if err != nil {
+				return err
 			}
-			if err := a.Client.SetArchived(ctx, []string{hash}, !undo); err != nil {
+			if err := a.Client.SetArchived(ctx, []string{conv.Hash}, !undo); err != nil {
 				return err
 			}
 			action := "archived"
 			if undo {
 				action = "unarchived"
 			}
-			return a.Printer.Print(actionResult{Action: action, Item: hash, OK: true})
+			return a.Printer.Print(actionResult{Action: action, Item: conv.Hash, OK: true})
 		},
 	}
 	cmd.Flags().BoolVar(&undo, "undo", false, "unarchive instead")

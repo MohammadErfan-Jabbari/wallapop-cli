@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -133,9 +134,13 @@ type Server struct {
 	// UserItemsFailSince makes the user-items endpoint answer 500 when the
 	// request's since equals this value (the walk's later pages fail).
 	UserItemsFailSince string
-	Uploads            map[string]int // pictures received per upload id
-	WebhookStatus      int            // status for POST /hook (0 = 200)
-	Hooks              []json.RawMessage
+	// InboxPageSize pages /bff/messaging/inbox and /archived via next_from and ?from= (zero: one page).
+	InboxPageSize int
+	// OlderMessagesStickyFrom overrides next_from on /archive/conversation/.../messages to model a cycling cursor.
+	OlderMessagesStickyFrom string
+	Uploads                 map[string]int // pictures received per upload id
+	WebhookStatus           int            // status for POST /hook (0 = 200)
+	Hooks                   []json.RawMessage
 }
 
 func New() *Server {
@@ -773,16 +778,28 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request, archived bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var convs []map[string]any
+	var list []*Conversation
 	for _, c := range s.Conversations {
 		if c.Archived == archived {
-			convs = append(convs, s.convJSON(c))
+			list = append(list, c)
 		}
 	}
-	if convs == nil {
-		convs = []map[string]any{}
+	sort.Slice(list, func(i, j int) bool { return list[i].Hash < list[j].Hash })
+	next := ""
+	if s.InboxPageSize > 0 {
+		start, _ := strconv.Atoi(r.URL.Query().Get("from"))
+		start = min(max(start, 0), len(list))
+		end := min(start+s.InboxPageSize, len(list))
+		if end < len(list) {
+			next = strconv.Itoa(end)
+		}
+		list = list[start:end]
 	}
-	writeJSON(w, 200, map[string]any{"user_hash": UserHash, "unread_messages": 0, "conversations": convs, "next_from": ""})
+	convs := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		convs = append(convs, s.convJSON(c))
+	}
+	writeJSON(w, 200, map[string]any{"user_hash": UserHash, "unread_messages": 0, "conversations": convs, "next_from": next})
 }
 
 func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
