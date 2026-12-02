@@ -19,3 +19,6 @@ docs-site/*.tsbuildinfo
 /internal/galleton/bundle/payload_*.go
 
 docs-site/.e2e/
+
+# Personal Claude Code local overrides
+.claude/*.local.md
