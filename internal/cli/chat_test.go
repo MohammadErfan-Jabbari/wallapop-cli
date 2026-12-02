@@ -168,6 +168,24 @@ func TestChatReadCommandsHydrateOffersWhenOptedIn(t *testing.T) {
 		}
 	})
 
+	t.Run("chat open pretty hydrates initial history when opted in", func(t *testing.T) {
+		h := newHarness(t)
+		h.login()
+		conv := offerConversation(h, true, 100)
+		h.fake.AddOffer(fakewallapop.Offer{ID: lastOfferID, ItemHash: conv.Item, Amount: 80, Status: "PENDING", Headline: "Oferta pendiente"})
+
+		res := h.run("/quit\n", "chat", "open", conv.Hash, "--format", "pretty", "--no-color", "--hydrate-offers")
+		if res.code != 0 {
+			t.Fatalf("chat open --hydrate-offers failed: %s", res.stderr)
+		}
+		if !strings.Contains(res.stdout, "offer 80.00 EUR (pending)") {
+			t.Fatalf("chat open --hydrate-offers did not render hydrated offer history: %s", res.stdout)
+		}
+		if got := len(h.fake.RequestsTo("/bff/delivery/offer-details")); got != 1 {
+			t.Fatalf("chat open --hydrate-offers made %d requests to /bff/delivery/offer-details, want 1", got)
+		}
+	})
+
 	t.Run("opted-in hydration hits offer-details and surfaces block", func(t *testing.T) {
 		h := newHarness(t)
 		h.login()

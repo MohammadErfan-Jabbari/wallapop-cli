@@ -46,6 +46,7 @@ wallapop chat list [flags]
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--archived` | bool | `false` | list archived conversations instead |
+| `--hydrate-offers` | bool | `false` | fetch offer status cards via the delivery endpoint |
 | `--limit` | int | `30` | how many conversations |
 | `--unread` | bool | `false` | only conversations with unread messages |
 
@@ -76,12 +77,16 @@ wallapop chat offer decline CONV
 Line-mode chat: streams incoming messages, sends what you type
 
 ```bash
-wallapop chat open CONV
+wallapop chat open CONV [flags]
 ```
 
 Line-mode chat for one conversation. Prints the recent history, then streams
 incoming messages while each line you type is sent. /quit or Ctrl-D exits.
 With --format jsonl, incoming messages are printed as JSON objects instead.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--hydrate-offers` | bool | `false` | fetch offer status cards via the delivery endpoint |
 
 ## `wallapop chat send`
 
@@ -101,6 +106,7 @@ wallapop chat show CONV [flags]
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
+| `--hydrate-offers` | bool | `false` | fetch offer status cards via the delivery endpoint |
 | `--limit` | int | `30` | how many messages to show |
 | `--no-mark-read` | bool | `false` | do not mark the conversation as read |
 

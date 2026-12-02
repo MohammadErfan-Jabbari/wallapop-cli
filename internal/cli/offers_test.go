@@ -75,7 +75,7 @@ func TestChatOfferSendAppearsWithCurrentDetails(t *testing.T) {
 	// 70% of 1.01 rounds to 0.71, rather than truncating to 0.70.
 	h.must("", "chat", "offer", "convhash0001", "0.71")
 	var conv struct{ Messages []offerMessage }
-	decode(t, h.must("", "chat", "show", "convhash0001", "--no-mark-read").stdout, &conv)
+	decode(t, h.must("", "chat", "show", "convhash0001", "--no-mark-read", "--hydrate-offers").stdout, &conv)
 	if len(conv.Messages) != 1 {
 		t.Fatalf("sent offer not present in conversation: %+v", conv.Messages)
 	}
@@ -90,7 +90,7 @@ func TestChatOfferSendAppearsWithCurrentDetails(t *testing.T) {
 	var inbox struct {
 		Conversations []struct{ Messages []offerMessage }
 	}
-	decode(t, h.must("", "chat", "list").stdout, &inbox)
+	decode(t, h.must("", "chat", "list", "--hydrate-offers").stdout, &inbox)
 	if len(inbox.Conversations) != 1 || len(inbox.Conversations[0].Messages) != 1 {
 		t.Fatalf("offer missing from inbox: %+v", inbox)
 	}
@@ -144,7 +144,7 @@ func TestChatOfferDeclineFindsLatestLinkedOfferAcrossHistory(t *testing.T) {
 		t.Fatalf("decline selected wrong offer: first=%+v latest=%+v", first, latest)
 	}
 	var shown struct{ Messages []offerMessage }
-	decode(t, h.must("", "chat", "show", conv.Hash, "--no-mark-read").stdout, &shown)
+	decode(t, h.must("", "chat", "show", conv.Hash, "--no-mark-read", "--hydrate-offers").stdout, &shown)
 	if len(shown.Messages) != 4 {
 		t.Fatalf("paged history lost messages: %+v", shown.Messages)
 	}
@@ -195,7 +195,7 @@ func TestChatOfferReadKeepsMessageWhenDetailsFailAndRefreshesLater(t *testing.T)
 	o := h.fake.AddOffer(fakewallapop.Offer{ID: lastOfferID, ItemHash: conv.Item, Amount: 80})
 	h.fake.OfferDetailsStatus = map[string]int{lastOfferID: 404}
 	var failed struct{ Messages []offerMessage }
-	decode(t, h.must("", "chat", "show", conv.Hash, "--no-mark-read").stdout, &failed)
+	decode(t, h.must("", "chat", "show", conv.Hash, "--no-mark-read", "--hydrate-offers").stdout, &failed)
 	if len(failed.Messages) != 1 {
 		t.Fatalf("failed detail lookup dropped original message: %+v", failed)
 	}
@@ -206,7 +206,7 @@ func TestChatOfferReadKeepsMessageWhenDetailsFailAndRefreshesLater(t *testing.T)
 	delete(h.fake.OfferDetailsStatus, lastOfferID)
 	o.Status, o.Headline = "DECLINED", "Oferta rechazada"
 	var refreshed struct{ Messages []offerMessage }
-	decode(t, h.must("", "chat", "show", conv.Hash, "--no-mark-read").stdout, &refreshed)
+	decode(t, h.must("", "chat", "show", conv.Hash, "--no-mark-read", "--hydrate-offers").stdout, &refreshed)
 	if len(refreshed.Messages) != 1 {
 		t.Fatalf("refresh changed history length: %+v", refreshed)
 	}
@@ -246,7 +246,7 @@ func TestChatOpenShowsNestedServerOffersAndUnknownMessages(t *testing.T) {
 		}),
 		makeEnvelope("live-unknown", "future-message", unknownToken, map[string]any{"text": "future notification", "extension": map[string]any{"value": 7}}),
 	}
-	r := h.runUntil("live-unknown", "chat", "open", conv.Hash, "--format", "jsonl")
+	r := h.runUntil("live-unknown", "chat", "open", conv.Hash, "--format", "jsonl", "--hydrate-offers")
 	if r.code != 0 {
 		t.Fatalf("chat open failed: %s", r.stderr)
 	}
@@ -294,7 +294,7 @@ func TestChatOpenShowsRecordedOfferEventsWithoutInventingReceipts(t *testing.T) 
 	if err := json.Unmarshal(fakewallapop.RecordedOfferEvents, &h.fake.SubscribeMessages); err != nil {
 		t.Fatal(err)
 	}
-	r := h.runUntil("3639f29d-e208-46f8-ada4-9e734a1e9f66", "chat", "open", conv.Hash, "--format", "jsonl")
+	r := h.runUntil("3639f29d-e208-46f8-ada4-9e734a1e9f66", "chat", "open", conv.Hash, "--format", "jsonl", "--hydrate-offers")
 	if r.code != 0 {
 		t.Fatalf("chat open failed: %s", r.stderr)
 	}

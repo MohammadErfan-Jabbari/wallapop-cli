@@ -86,14 +86,12 @@ func (c *Client) Offer(ctx context.Context, id string) (Offer, error) {
 	return Offer{ID: id, Amount: raw.Analytics.Price.Amount, Currency: raw.Analytics.Price.Currency, Status: raw.Analytics.Status, Headline: raw.Status.Title, ItemHash: raw.Analytics.ItemID, Buyer: raw.Analytics.Buyer}, nil
 }
 
-// HydrateOffers keeps the original message even when a status card is unavailable.
-// Within a page, repeated links share one current status-card read.
-func (c *Client) HydrateOffers(ctx context.Context, messages []Message) {
-	type result struct {
-		offer Offer
-		err   error
-	}
-	cache := make(map[string]result)
+type offerCacheEntry struct {
+	offer Offer
+	err   error
+}
+
+func (c *Client) hydrateOffers(ctx context.Context, messages []Message, cache map[string]offerCacheEntry) {
 	for i := range messages {
 		m := &messages[i]
 		if m.OfferID == "" {
@@ -108,6 +106,22 @@ func (c *Client) HydrateOffers(ctx context.Context, messages []Message) {
 			m.OfferError = r.err.Error()
 			continue
 		}
-		m.Offer = &r.offer
+		offer := r.offer
+		m.Offer = &offer
+	}
+}
+
+// HydrateOffers keeps the original message even when a status card is unavailable.
+// Within a page, repeated links share one current status-card read.
+func (c *Client) HydrateOffers(ctx context.Context, messages []Message) {
+	c.hydrateOffers(ctx, messages, make(map[string]offerCacheEntry))
+}
+
+// HydrateConversationOffers hydrates offer status cards across conversations
+// with one shared cache so repeated offer IDs are fetched once per inbox read.
+func (c *Client) HydrateConversationOffers(ctx context.Context, conversations []Conversation) {
+	cache := make(map[string]offerCacheEntry)
+	for i := range conversations {
+		c.hydrateOffers(ctx, conversations[i].Messages, cache)
 	}
 }
