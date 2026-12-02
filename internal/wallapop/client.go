@@ -70,7 +70,7 @@ func New(version string) *Client {
 		APIBase:    envOr("WALLAPOP_API_BASE_URL", DefaultAPIBase),
 		WebBase:    envOr("WALLAPOP_WEB_BASE_URL", DefaultWebBase),
 		PubNubBase: envOr("WALLAPOP_PUBNUB_BASE_URL", DefaultPubNubBase),
-		UserAgent:  "wallapop-cli/" + version + " (+https://github.com/Microck/wallapop-cli)",
+		UserAgent:  "wallapop-cli/" + version + " (+https://github.com/MohammadErfan-Jabbari/wallapop-cli)",
 	}
 	// The web session route sets cookies we must read ourselves, so the client
 	// must not follow redirects into HTML login pages silently.

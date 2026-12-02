@@ -199,7 +199,7 @@ func (e *UsageError) Error() string { return e.Msg }
 
 func Usagef(format string, args ...any) error { return &UsageError{Msg: fmt.Sprintf(format, args...)} }
 
-const repo = "https://github.com/Microck/wallapop-cli"
+const repo = "https://github.com/MohammadErfan-Jabbari/wallapop-cli"
 
 // IssueURL prefills the api-change issue form. Field ids match
 // .github/ISSUE_TEMPLATE/api-change.yml. No argument values are included.

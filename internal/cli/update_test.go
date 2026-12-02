@@ -30,9 +30,11 @@ func TestAutomaticUpdateSkipsNonInteractiveAndDevelopment(t *testing.T) {
 }
 
 func TestUpdateDevelopmentBuild(t *testing.T) {
-	var out, stderr bytes.Buffer
-	code := Execute("dev", []string{"update", "--yes"}, strings.NewReader(""), &out, &stderr)
-	if code == 0 || !strings.Contains(stderr.String(), "development") {
-		t.Fatalf("%d: %s", code, stderr.String())
+	for _, ver := range []string{"dev", "v0.6.0-wallopy.1"} {
+		var out, stderr bytes.Buffer
+		code := Execute(ver, []string{"update", "--yes"}, strings.NewReader(""), &out, &stderr)
+		if code == 0 || !strings.Contains(stderr.String(), "development") {
+			t.Fatalf("version %q: exit %d stderr %q", ver, code, stderr.String())
+		}
 	}
 }
