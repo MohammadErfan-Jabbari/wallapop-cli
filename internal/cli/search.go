@@ -54,7 +54,7 @@ var validConditions = map[string]bool{"new": true, "as_good_as_new": true, "good
 // toParams validates the flags and resolves the location. Vertical filters are
 // checked against Wallapop's own filter list when any are given.
 func (a *App) toParams(cmd *cobra.Command, keywords []string, f searchFlags) (wallapop.SearchParams, error) {
-	loc, err := a.location(f.lat, f.lng, f.distance)
+	loc, err := a.resolveLocation(cmd, f.lat, f.lng, f.distance)
 	if err != nil {
 		return wallapop.SearchParams{}, err
 	}
@@ -145,6 +145,12 @@ Examples:
   wallapop search bici --lat 41.39 --lng 2.17 --distance 10 --since week
   wallapop search bici --next "$(wallapop search bici | jq -r .next_page)"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if pages <= 0 {
+				return output.Usagef("--pages must be at least 1")
+			}
+			if limit < 0 {
+				return output.Usagef("--limit must be 0 or greater")
+			}
 			p, err := a.toParams(cmd, args, f)
 			if err != nil {
 				return err
@@ -165,6 +171,7 @@ Examples:
 			}
 			if limit > 0 && len(view.Items) > limit {
 				view.Items = view.Items[:limit]
+				view.NextPage = ""
 			}
 			return a.Printer.Print(view)
 		},

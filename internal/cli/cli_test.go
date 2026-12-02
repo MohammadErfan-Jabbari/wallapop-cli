@@ -1208,7 +1208,7 @@ func TestSkillsAndDoctor(t *testing.T) {
 		t.Fatal("skill doc missing")
 	}
 	r = h.run("", "doctor")
-	if r.code != 2 || !strings.Contains(r.stdout, `"name": "session"`) {
+	if r.code != 1 || !strings.Contains(r.stdout, `"name": "session"`) {
 		t.Fatalf("doctor without session should fail: %d\n%s", r.code, r.stdout)
 	}
 	h.login()

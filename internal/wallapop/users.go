@@ -52,12 +52,12 @@ func (c *Client) ResolveUserHash(ctx context.Context, ref string) (string, error
 		return ref, nil
 	}
 	slug := ref
-	if u, err := url.Parse(ref); err == nil && u.Host != "" {
-		_, tail, ok := strings.Cut(u.Path, "/user/")
-		if !ok {
+	if u, ok := parseWallapopURL(ref); ok {
+		_, tail, hasUser := strings.Cut(u.Path, "/user/")
+		slug = strings.Trim(tail, "/")
+		if !hasUser || slug == "" {
 			return "", Usage("%q is not a wallapop profile URL", ref)
 		}
-		slug = strings.Trim(tail, "/")
 	}
 	var page struct {
 		Props struct {

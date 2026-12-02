@@ -244,7 +244,7 @@ func (a *App) doctorCmd() *cobra.Command {
 				return err
 			}
 			if !rep.OK {
-				return &output.UsageError{Msg: "doctor found problems"}
+				return fmt.Errorf("doctor found problems")
 			}
 			return nil
 		},
