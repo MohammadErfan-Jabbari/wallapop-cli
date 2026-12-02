@@ -103,31 +103,39 @@ func Open(ctx context.Context, dir, proxy string) (*Client, error) {
 	if !free && hostMismatch(connectErr) {
 		return nil, connectErr
 	}
-	if free {
-		filelock.Release(host)
+	launchHost := func() error {
+		if err := installAdapter(dir, proxy != ""); err != nil {
+			return err
+		}
 		// Prepare before launching so source-build errors are returned to the user.
 		if _, err := engineBinary(ctx, dir); err != nil {
-			return nil, err
-		}
-		if err := installAdapter(dir, proxy != ""); err != nil {
-			return nil, err
+			return err
 		}
 		exe, err := os.Executable()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		exe, err = filepath.EvalSymlinks(exe)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		cmd := exec.Command(exe, hostCommand, dir)
 		cmd.Env = hostEnv(proxy)
 		detach(cmd)
 		// Never inherit terminal pipes: the short-lived CLI must be free to exit.
 		if err := cmd.Start(); err != nil {
-			return nil, errors.New("could not start the bundled session host")
+			return errors.New("could not start the bundled session host")
 		}
 		go func() { _ = cmd.Wait() }()
+		return nil
+	}
+	launched := false
+	if free {
+		filelock.Release(host)
+		if err := launchHost(); err != nil {
+			return nil, err
+		}
+		launched = true
 	}
 	deadline := time.NewTimer(20 * time.Second)
 	defer deadline.Stop()
@@ -136,18 +144,26 @@ func Open(ctx context.Context, dir, proxy string) (*Client, error) {
 	for {
 		if c, err := connect(); err == nil {
 			return c, nil
-		} else if !free && hostMismatch(err) {
-			// A host that was still starting may have only just published its
-			// endpoint. Confirm it is alive before reporting the conflict.
-			// Ignore stale endpoints when we launched the replacement ourselves.
-			host, unlocked, lockErr := filelock.Try(filepath.Join(dir, "host.lock"))
+		} else if !launched {
+			// A host observed holding host.lock may have been tearing down (for
+			// example after SIGTERM) or still starting. Check host.lock on each
+			// poll: report mismatch only while alive, and launch a replacement
+			// immediately once the old host releases host.lock.
+			h, unlocked, lockErr := filelock.Try(filepath.Join(dir, "host.lock"))
 			if lockErr != nil {
 				return nil, lockErr
 			}
 			if !unlocked {
-				return nil, err
+				if hostMismatch(err) {
+					return nil, err
+				}
+			} else {
+				filelock.Release(h)
+				if err := launchHost(); err != nil {
+					return nil, err
+				}
+				launched = true
 			}
-			filelock.Release(host)
 		}
 		select {
 		case <-ctx.Done():
@@ -235,7 +251,13 @@ func RunHost(dir string) error {
 	if !ok {
 		return nil
 	}
-	defer filelock.Release(host)
+	releaseHost := func() {
+		if host != nil {
+			filelock.Release(host)
+			host = nil
+		}
+	}
+	defer releaseHost()
 	ctx, stop := signal.NotifyContext(context.Background(), hostSignals()...)
 	defer stop()
 	binary, err := engineBinary(ctx, dir)
@@ -306,6 +328,9 @@ func RunHost(dir string) error {
 			<-done
 		}
 		_ = os.Remove(filepath.Join(dir, "endpoint.json"))
+		// Release host.lock before releasing shutdownGuard (startup.lock) so
+		// the next waiting Open() sees host.lock free immediately.
+		releaseHost()
 		filelock.Release(shutdownGuard)
 	}()
 	select {
@@ -459,8 +484,20 @@ func Stop(ctx context.Context, dir string) error {
 		return fmt.Errorf("session engine is in use; stop the auth service, watch, or MCP process first")
 	}
 	// Stopping is how a proxy mismatch is resolved, so stop whichever proxy
-	// the engine runs with.
+	// the engine runs with. A live version-mismatched engine cannot be stopped
+	// cleanly here and must fail rather than report stopped.
 	c, err := running(ctx, dir, "")
+	if errors.Is(err, errHostVersionMismatch) {
+		h, free, lockErr := filelock.Try(filepath.Join(dir, "host.lock"))
+		if lockErr != nil {
+			return lockErr
+		}
+		if !free {
+			return errHostVersionMismatch
+		}
+		filelock.Release(h)
+		return nil
+	}
 	if c == nil || (err != nil && !errors.Is(err, errHostProxyMismatch)) {
 		return nil
 	}
@@ -473,7 +510,13 @@ func Stop(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	defer filelock.Release(host)
+	releaseHost := func() {
+		if host != nil {
+			filelock.Release(host)
+			host = nil
+		}
+	}
+	defer releaseHost()
 	vault, err := filelock.Acquire(ctx, filepath.Join(dir, "daemon.lock"))
 	if err == nil {
 		filelock.Release(vault)

@@ -21,7 +21,9 @@
       "retry_safe": false,
       "block_signatures": [
         {"status": [403], "body_contains": "The request could not be satisfied"},
-        {"status": [403], "not_json": true}
+        {"status": [403], "not_json": true},
+        {"status": [500, 502, 503, 504], "not_json": true},
+        {"status": [500, 502, 503, 504], "body_contains": "{"}
       ],
       "min_interval_ms": 1000
     }
