@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Microck/wallapop-cli/internal/store"
@@ -73,6 +74,7 @@ func event(w store.Watch, typ string, it wallapop.Item, change any) store.Event 
 	if change != nil {
 		ev.Change, _ = json.Marshal(change)
 	}
+	ev.EventID = store.EventKey(ev.Profile, ev.Watch, ev.Type, ev.Item, ev.Change)
 	return ev
 }
 
@@ -212,13 +214,19 @@ func checkSeller(ctx context.Context, c *wallapop.Client, w store.Watch, t Selle
 	// page: reporting them gone would be a false alarm, so stay silent and
 	// wait for a walk that fits (the seller may list less) or the next check.
 	if truncated == "" {
-		for hash, prev := range seen {
+		var gone []string
+		for hash := range seen {
 			if !current[hash] {
-				var last wallapop.Item
-				_ = json.Unmarshal(prev.Snapshot, &last)
-				res.Events = append(res.Events, event(w, "item.removed", last, nil))
-				res.Removed = append(res.Removed, hash)
+				gone = append(gone, hash)
 			}
+		}
+		slices.Sort(gone)
+		for _, hash := range gone {
+			prev := seen[hash]
+			var last wallapop.Item
+			_ = json.Unmarshal(prev.Snapshot, &last)
+			res.Events = append(res.Events, event(w, "item.removed", last, nil))
+			res.Removed = append(res.Removed, hash)
 		}
 	}
 	return res, nil

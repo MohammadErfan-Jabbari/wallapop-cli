@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -18,8 +19,8 @@ import (
 	"github.com/Microck/wallapop-cli/internal/store"
 )
 
-// Deliver sends one event to one sink. Errors are returned, not fatal: a dead
-// webhook must not stop the other sinks or the state commit.
+// Deliver sends one event to one sink. Callers treat any returned error as an
+// undelivered event so state is not committed past a failing sink.
 func Deliver(ctx context.Context, name string, cfg config.SinkConfig, ev store.Event) error {
 	switch cfg.Type {
 	case "ntfy":
@@ -153,24 +154,40 @@ func doHTTP(req *http.Request) error {
 	return nil
 }
 
+var (
+	execTimeout   = 30 * time.Second
+	execWaitDelay = 2 * time.Second
+)
+
 func execSink(ctx context.Context, cfg config.SinkConfig, ev store.Event) error {
+	if len(cfg.Command) == 0 {
+		return fmt.Errorf("exec sink has empty command")
+	}
 	raw, err := json.Marshal(ev)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	raw = append(raw, '\n')
+	ctx, cancel := context.WithTimeout(ctx, execTimeout)
 	defer cancel()
 	args := make([]string, len(cfg.Command))
 	for i, a := range cfg.Command {
 		args[i] = expandHome(a)
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	configureExecCmd(cmd)
 	cmd.Stdin = bytes.NewReader(raw)
 	cmd.Env = append(os.Environ(), "WALLAPOP_EVENT_TYPE="+ev.Type, "WALLAPOP_WATCH="+ev.Watch)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		if ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
+			err = fmt.Errorf("%w: %v", ctx.Err(), err)
+		}
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return fmt.Errorf("%s: %w: %s", args[0], err, msg)
+		}
+		return fmt.Errorf("%s: %w", args[0], err)
 	}
 	return nil
 }

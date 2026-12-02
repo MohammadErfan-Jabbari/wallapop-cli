@@ -1015,7 +1015,7 @@ func TestSellerWatchReportsNewAndGoneItems(t *testing.T) {
 	}
 }
 
-func TestSinksReceiveEventsAndFailuresDoNotBlockCommit(t *testing.T) {
+func TestSinksReceiveEventsAndFailureSkipsCommit(t *testing.T) {
 	h := newHarness(t)
 	h.login()
 	script := filepath.Join(h.home, "on-event.sh")
@@ -1038,7 +1038,10 @@ func TestSinksReceiveEventsAndFailuresDoNotBlockCommit(t *testing.T) {
 	h.fake.AddItem(bike("hashssssssss", 10))
 	h.must("", "watch", "add", "search", "bici", "--name", "bici", "--notify", "hook", "--notify", "script", "--notify", "dead")
 	h.fake.AddItem(bike("hashtttttttt", 20))
-	r := h.must("", "watch", "check", "bici")
+	r := h.run("", "watch", "check", "bici")
+	if r.code == 0 {
+		t.Fatalf("dead sink failure should exit non-zero, stderr: %q", r.stderr)
+	}
 	if !strings.Contains(r.stderr, "sink dead") {
 		t.Fatalf("dead sink failure should be reported on stderr: %q", r.stderr)
 	}
@@ -1049,10 +1052,15 @@ func TestSinksReceiveEventsAndFailuresDoNotBlockCommit(t *testing.T) {
 	if !strings.Contains(string(types), "item.new") {
 		t.Fatalf("exec sink did not run: %q", types)
 	}
-	// State was committed despite the dead sink: no re-emit.
+	// State was NOT committed while a sink failed: once fixed, it re-emits and commits.
+	h.must("", "config", "set", "sinks.dead.url", h.fake.URL+"/hook")
+	r = h.must("", "watch", "check", "bici", "--all")
+	if !strings.Contains(r.stdout, "hashtttttttt") {
+		t.Fatalf("expected uncommitted event to re-emit once sink recovers:\n%s", r.stdout)
+	}
 	r = h.must("", "watch", "check", "bici", "--all")
 	if strings.TrimSpace(r.stdout) != "[]" {
-		t.Fatalf("event re-emitted after sink failure:\n%s", r.stdout)
+		t.Fatalf("event re-emitted after committed recovery:\n%s", r.stdout)
 	}
 }
 
