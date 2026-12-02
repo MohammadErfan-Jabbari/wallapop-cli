@@ -4,7 +4,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,12 +60,33 @@ type Seen struct {
 
 type Event struct {
 	ID      int64           `json:"-"`
+	EventID string          `json:"event_id,omitempty"`
 	Type    string          `json:"type"`
 	Watch   string          `json:"watch"`
 	Profile string          `json:"profile"`
 	At      time.Time       `json:"at"`
 	Item    json.RawMessage `json:"item,omitempty"`
 	Change  json.RawMessage `json:"change,omitempty"`
+}
+
+// EventKey returns a deterministic deduplication key for an event so
+// at-least-once retries after a crash or failed sink carry the same event_id.
+func EventKey(profile, watchName, eventType string, item, change json.RawMessage) string {
+	var parsed struct {
+		Hash string `json:"hash"`
+	}
+	_ = json.Unmarshal(item, &parsed)
+	itemKey := parsed.Hash
+	if itemKey == "" {
+		itemKey = string(item)
+	}
+	h := sha256.New()
+	for _, part := range []string{profile, watchName, eventType, itemKey, string(change)} {
+		_, _ = h.Write([]byte(part))
+		_, _ = h.Write([]byte{0})
+	}
+	sum := h.Sum(nil)
+	return hex.EncodeToString(sum[:16])
 }
 
 const schema = `
@@ -339,6 +362,7 @@ func (s *Store) Events(ctx context.Context, profile, watchName string, since tim
 		if change != "" {
 			ev.Change = json.RawMessage(change)
 		}
+		ev.EventID = EventKey(ev.Profile, ev.Watch, ev.Type, ev.Item, ev.Change)
 		out = append(out, ev)
 	}
 	return out, rows.Err()

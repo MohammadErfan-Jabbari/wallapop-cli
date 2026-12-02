@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Microck/wallapop-cli/internal/config"
+	"github.com/Microck/wallapop-cli/internal/filelock"
 	"github.com/Microck/wallapop-cli/internal/galleton"
 	"github.com/Microck/wallapop-cli/internal/output"
 	"github.com/Microck/wallapop-cli/internal/sink"
@@ -123,6 +124,15 @@ func (a *App) addWatch(ctx context.Context, kind string, target any, f watchAddF
 	if err != nil {
 		return err
 	}
+	lock, locked, err := a.tryWatchLock()
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return &wallapop.Error{Kind: wallapop.KindGeneric, Retryable: true, Msg: "another watch check is already running"}
+	}
+	defer func() { _ = filelock.Release(lock) }()
+
 	st, err := a.Store()
 	if err != nil {
 		return err
@@ -141,12 +151,8 @@ func (a *App) addWatch(ctx context.Context, kind string, target any, f watchAddF
 		return err
 	}
 	if f.emitInitial {
-		for _, ev := range res.Events {
-			for _, name := range w.Sinks {
-				if err := sink.Deliver(ctx, name, a.Cfg.Sinks[name], ev); err != nil {
-					fmt.Fprintf(a.Stderr, "wallapop: sink %s: %v\n", name, err)
-				}
-			}
+		if err := a.deliverEvents(ctx, w, res.Events); err != nil {
+			return err
 		}
 	}
 	if err := st.CommitCheck(ctx, w.ID, res.Upserts, res.Removed, res.Events); err != nil {
@@ -362,9 +368,51 @@ func (l eventList) Pretty(w io.Writer, color bool) {
 	output.Table(w, color, []string{"WHEN", "WATCH", "EVENT", "ITEM", "DETAIL", "URL"}, rows)
 }
 
+func (a *App) tryWatchLock() (*os.File, bool, error) {
+	lockPath := a.Paths.StateDB + ".lock"
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
+		return nil, false, err
+	}
+	f, ok, err := filelock.Try(lockPath)
+	if err != nil {
+		return nil, false, fmt.Errorf("watch lock %s: %w", lockPath, err)
+	}
+	return f, ok, nil
+}
+
+// deliverEvents delivers every event to every sink configured on w. Missing or
+// failing sinks are logged on stderr and returned so the caller skips CommitCheck
+// rather than dropping undelivered events silently.
+func (a *App) deliverEvents(ctx context.Context, w store.Watch, events []store.Event) error {
+	var firstErr error
+	for _, ev := range events {
+		for _, name := range w.Sinks {
+			cfg, ok := a.Cfg.Sinks[name]
+			var err error
+			if !ok {
+				err = fmt.Errorf("sink %q is not in config (define [sinks.%s] in %s)", name, name, a.Paths.ConfigFile)
+			} else {
+				err = sink.Deliver(ctx, name, cfg, ev)
+			}
+			if err != nil {
+				fmt.Fprintf(a.Stderr, "wallapop: sink %s: %v\n", name, err)
+				if firstErr == nil {
+					firstErr = err
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+			}
+		}
+	}
+	return firstErr
+}
+
 // runChecks checks the given watches, delivers events, commits, and returns
-// every event produced. Per-watch failures are reported on stderr and do not
-// stop the others; the first failure is returned so the exit code reflects it.
+// every event produced. Per-watch fetch, sink and commit failures are reported
+// on stderr and do not stop other watches; a watch whose sink failed is not
+// committed so its events re-emit on retry. The first failure is returned so
+// the exit code reflects it.
 func (a *App) runChecks(ctx context.Context, st *store.Store, ws []store.Watch) ([]store.Event, error) {
 	var all []store.Event
 	var firstErr error
@@ -380,15 +428,25 @@ func (a *App) runChecks(ctx context.Context, st *store.Store, ws []store.Watch) 
 			}
 			continue
 		}
-		for _, ev := range res.Events {
-			for _, name := range w.Sinks {
-				if err := sink.Deliver(ctx, name, a.Cfg.Sinks[name], ev); err != nil {
-					fmt.Fprintf(a.Stderr, "wallapop: sink %s: %v\n", name, err)
-				}
+		if err := a.deliverEvents(ctx, w, res.Events); err != nil {
+			all = append(all, res.Events...)
+			if ctx.Err() != nil {
+				return all, ctx.Err()
 			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 		if err := st.CommitCheck(ctx, w.ID, res.Upserts, res.Removed, res.Events); err != nil {
-			return all, err
+			if ctx.Err() != nil {
+				return all, ctx.Err()
+			}
+			fmt.Fprintf(a.Stderr, "wallapop: watch %s: commit: %v\n", w.Name, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 		all = append(all, res.Events...)
 	}
@@ -438,6 +496,15 @@ Prints the events produced (none is fine: exit 0) and delivers them to sinks.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Rotate first so a run that fails below still cannot grow the log unbounded.
 			a.rotateServiceLog()
+			lock, locked, err := a.tryWatchLock()
+			if err != nil {
+				return err
+			}
+			if !locked {
+				return &wallapop.Error{Kind: wallapop.KindGeneric, Retryable: true, Msg: "another watch check is already running"}
+			}
+			defer func() { _ = filelock.Release(lock) }()
+
 			st, err := a.Store()
 			if err != nil {
 				return err
@@ -445,6 +512,9 @@ Prints the events produced (none is fine: exit 0) and delivers them to sinks.`,
 			ws, err := a.selectWatches(cmd.Context(), st, args, all)
 			if err != nil {
 				return err
+			}
+			if all && len(args) == 0 && len(ws) == 0 {
+				fmt.Fprintf(a.Stderr, "wallapop: warning: profile %q has no watches\n", a.Profile)
 			}
 			events, err := a.runChecks(cmd.Context(), st, ws)
 			a.keepSessionAlive(cmd.Context())
@@ -495,24 +565,34 @@ interval, floored at 30s, with up to 10% jitter.`,
 				return output.Usagef("--interval %s is below the floor of %s", interval, minInterval)
 			}
 			for {
-				ws, err := a.selectWatches(ctx, st, nil, false)
+				lock, locked, err := a.tryWatchLock()
 				if err != nil {
 					return err
 				}
-				events, err := a.runChecks(ctx, st, ws)
-				a.keepSessionAlive(ctx)
-				if ctx.Err() != nil {
-					return nil
-				}
-				if err != nil {
-					var we *wallapop.Error
-					if errors.As(err, &we) && we.Kind == wallapop.KindAuth {
+				if !locked {
+					fmt.Fprintln(a.Stderr, "wallapop: watch run: another check is already running, skipping tick")
+				} else {
+					ws, err := a.selectWatches(ctx, st, nil, false)
+					if err != nil {
+						_ = filelock.Release(lock)
 						return err
 					}
-				}
-				for _, ev := range events {
-					if err := a.Printer.Print(ev); err != nil {
-						return err
+					events, err := a.runChecks(ctx, st, ws)
+					_ = filelock.Release(lock)
+					a.keepSessionAlive(ctx)
+					if ctx.Err() != nil {
+						return nil
+					}
+					if err != nil {
+						var we *wallapop.Error
+						if errors.As(err, &we) && we.Kind == wallapop.KindAuth {
+							return err
+						}
+					}
+					for _, ev := range events {
+						if err := a.Printer.Print(ev); err != nil {
+							return err
+						}
 					}
 				}
 				tick := interval
@@ -1116,6 +1196,7 @@ func (a *App) sinkCmd() *cobra.Command {
 				}
 				item, _ := json.Marshal(wallapop.Item{Hash: "test00000000", Title: "wallapop-cli sink test", Price: 42, Currency: "EUR", URL: "https://github.com/Microck/wallapop-cli"})
 				ev := store.Event{Type: "item.new", Watch: "sink-test", Profile: a.Profile, At: time.Now().UTC(), Item: item}
+				ev.EventID = store.EventKey(ev.Profile, ev.Watch, ev.Type, ev.Item, ev.Change)
 				if err := sink.Deliver(cmd.Context(), args[0], s, ev); err != nil {
 					return err
 				}
