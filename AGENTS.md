@@ -33,10 +33,10 @@ Run `make docs` after you add or change a command or a flag, and commit the rege
 Build the binary for epix from a clean copy of `main`, with a version string that is not a plain `vX.Y.Z`:
 
 ```sh
-go run ./cmd/bundle-galleton && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags galleton_bundle -ldflags "-X main.version=v0.6.0-wallopy.1" -o /tmp/wallopy-release/wallapop ./cmd/wallapop
+go run ./cmd/bundle-galleton && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags galleton_bundle -ldflags "-X main.version=v0.6.0-wallopy.2" -o /tmp/wallopy-release/wallapop ./cmd/wallapop
 ```
 
-The version matters. `wallapop update` downloads Microck's releases (`internal/updater/updater.go`), and it treats only a plain `vX.Y.Z` as a stable build it may replace (`internal/cli/update.go`). A fork build stamped `v0.6.0` could be replaced by upstream's binary, which lacks the fork's commands.
+The version matters. `wallapop update` targets `MohammadErfan-Jabbari/wallapop-cli` releases (`internal/updater/updater.go`), and it treats only a plain `vX.Y.Z` as a stable build it may auto-check or replace (`internal/cli/update.go`). Stamping fork builds like `v0.6.0-wallopy.2` keeps `updater.Stable` false so interactive sessions skip automatic update checks.
 
 ## Architecture
 
