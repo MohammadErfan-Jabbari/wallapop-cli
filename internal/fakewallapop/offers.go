@@ -97,6 +97,9 @@ func (s *Server) deliveryOffers(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.extDelivery(w, r) {
+		return
+	}
 	switch {
 	case r.URL.Path == "/bff/delivery/make-an-offer" && r.Method == http.MethodGet:
 		it := s.Items[r.URL.Query().Get("item_id")]
