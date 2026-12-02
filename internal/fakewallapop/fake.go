@@ -98,6 +98,7 @@ type Request struct {
 type Server struct {
 	*httptest.Server
 	mu sync.Mutex
+	Ext
 
 	Items              map[string]*Item
 	SearchOrder        []string // hashes returned by search, in order; 40 per page
@@ -561,6 +562,8 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 			meta["next"] = stickyCursor
 		}
 		writeJSON(w, 200, map[string]any{"data": data, "meta": meta})
+	case "extra-info":
+		s.extraInfo(w, hash)
 	case "stats":
 		writeJSON(w, 200, map[string]any{"ratings": []map[string]any{{"type": "reviews", "value": 97}}, "counters": []map[string]any{{"type": "sold", "value": 36}, {"type": "publish", "value": 9}}, "rating_average": 4.9})
 	case "reviews":

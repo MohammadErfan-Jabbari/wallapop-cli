@@ -656,6 +656,7 @@ Examples:
 			},
 		},
 		itemsCmd,
+		a.userExtraInfoCmd(),
 		&cobra.Command{
 			Use: "reviews USER", Short: "Reviews received", Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
