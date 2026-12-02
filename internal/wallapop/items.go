@@ -351,31 +351,46 @@ func (c *Client) itemFromPage(ctx context.Context, slug string) (Item, error) {
 // the CLI reads state the JSON API does not expose (item flags, user hashes
 // behind slugs).
 func (c *Client) nextData(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.WebBase+path, nil)
+	endpoint := "GET " + path
+	fetch := func() (*http.Response, []byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.WebBase+path, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		req.Header.Set("User-Agent", c.currentUA())
+		req.Header.Set("Accept", "text/html")
+		resp, err := c.HTTP.Do(req)
+		if err != nil {
+			return nil, nil, c.netError(endpoint, err)
+		}
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		resp.Body.Close()
+		if err != nil {
+			return nil, nil, c.netError(endpoint, err)
+		}
+		return resp, raw, nil
+	}
+	c.debugf("> GET %s", c.redact(c.WebBase+path))
+	resp, raw, err := fetch()
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", c.currentUA())
-	req.Header.Set("Accept", "text/html")
-	endpoint := "GET " + path
-	c.debugf("> GET %s", c.WebBase+path)
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return c.netError(endpoint, err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return c.netError(endpoint, err)
-	}
 	c.debugf("< %d %s (%d bytes)", resp.StatusCode, endpoint, len(raw))
+	if resp.StatusCode == http.StatusForbidden && isCloudFrontBlock(raw) && !c.browserUAActive() {
+		c.setBrowserUA()
+		if c.Notice != nil {
+			c.Notice("wallapop rejected the wallapop-cli user agent; retrying with a browser user agent for this run")
+		}
+		resp, raw, err = fetch()
+		if err != nil {
+			return err
+		}
+		c.debugf("< %d %s (%d bytes, browser UA)", resp.StatusCode, endpoint, len(raw))
+	}
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
 		return &Error{Kind: KindNotFound, Status: resp.StatusCode, Endpoint: endpoint, Msg: "wallapop has no page at " + path}
 	}
 	if resp.StatusCode != http.StatusOK {
-		// Pages get no browser user agent retry, so a 403 here may only be
-		// CloudFront disliking the honest one. Pause renewals only when the
-		// browser user agent already failed, or for a 429.
 		if resp.StatusCode == http.StatusTooManyRequests || c.browserUAActive() {
 			c.reportBlock(ctx, resp.StatusCode, raw)
 		}

@@ -76,6 +76,9 @@ func (s *Session) mint(ctx context.Context) (string, time.Time, error) {
 		rawHeaders: map[string]string{"Cookie": SessionCookieName + "=" + s.Cookie},
 	}, &out)
 	if err != nil {
+		if resp != nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			return "", time.Time{}, &Error{Kind: KindAuth, Status: resp.StatusCode, Endpoint: "GET /api/auth/session", Msg: "the stored session is no longer valid. Run `wallapop auth login` again"}
+		}
 		return "", time.Time{}, err
 	}
 	// NextAuth answers 200 with an empty object for an invalid session.

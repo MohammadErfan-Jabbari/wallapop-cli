@@ -59,6 +59,7 @@ type Client struct {
 
 	uaMu          sync.Mutex
 	useBrowserUA  bool
+	redactMu      sync.RWMutex
 	redactStrings []string
 }
 
@@ -73,8 +74,14 @@ func New(version string) *Client {
 		UserAgent:  "wallapop-cli/" + version + " (+https://github.com/MohammadErfan-Jabbari/wallapop-cli)",
 	}
 	// The web session route sets cookies we must read ourselves, so the client
-	// must not follow redirects into HTML login pages silently.
+	// must not follow redirects on session mints or into HTML login pages.
 	c.HTTP.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) > 0 && via[0].URL.Path == "/api/auth/session" {
+			return http.ErrUseLastResponse
+		}
+		if isLoginPath(req.URL.Path) {
+			return http.ErrUseLastResponse
+		}
 		if len(via) >= 5 {
 			return errors.New("too many redirects")
 		}
@@ -90,18 +97,55 @@ func envOr(key, def string) string {
 	return def
 }
 
-// Redact registers a secret that must never appear in debug output or error bodies.
+// Redact registers a secret (and its URL-encoded forms) so it never appears in
+// debug output or error bodies.
 func (c *Client) Redact(secret string) {
-	if secret != "" {
-		c.redactStrings = append(c.redactStrings, secret)
+	if secret == "" {
+		return
+	}
+	candidates := []string{secret, url.QueryEscape(secret), url.PathEscape(secret)}
+	c.redactMu.Lock()
+	defer c.redactMu.Unlock()
+	for _, s := range candidates {
+		if s == "" {
+			continue
+		}
+		exists := false
+		for _, r := range c.redactStrings {
+			if r == s {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			c.redactStrings = append(c.redactStrings, s)
+		}
 	}
 }
 
 func (c *Client) redact(s string) string {
+	c.redactMu.RLock()
+	defer c.redactMu.RUnlock()
 	for _, r := range c.redactStrings {
 		s = strings.ReplaceAll(s, r, "[REDACTED]")
 	}
 	return s
+}
+
+func isLoginPath(p string) bool {
+	p = strings.ToLower(p)
+	return p == "/login" || strings.HasPrefix(p, "/login/") || p == "/signin" || strings.HasPrefix(p, "/signin/")
+}
+
+func isLoginRedirect(loc string) bool {
+	if loc == "" {
+		return false
+	}
+	u, err := url.Parse(loc)
+	if err != nil {
+		return false
+	}
+	return isLoginPath(u.Path)
 }
 
 type request struct {
@@ -223,6 +267,9 @@ func (c *Client) do(ctx context.Context, r request, out any) (*http.Response, er
 		}
 	}
 	if !ok {
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 && isLoginRedirect(resp.Header.Get("Location")) {
+			return resp, &Error{Kind: KindAuth, Status: resp.StatusCode, Endpoint: endpoint, Msg: "wallapop redirected to login; the session is no longer valid. Run `wallapop auth login` again"}
+		}
 		if !r.pubnub {
 			c.reportBlock(ctx, resp.StatusCode, raw)
 		}
@@ -325,7 +372,7 @@ func (c *Client) statusError(endpoint string, status int, raw []byte) error {
 		e.Kind = KindNotFound
 		e.Msg = "wallapop has nothing at " + endpoint
 		if env.Message != "" {
-			e.Msg = env.Message
+			e.Msg = c.redact(env.Message)
 		}
 	case status >= 500:
 		e.Kind = KindGeneric
@@ -335,7 +382,7 @@ func (c *Client) statusError(endpoint string, status int, raw []byte) error {
 		e.Kind = KindGeneric
 		e.Msg = fmt.Sprintf("wallapop refused the request (HTTP %d)", status)
 		if env.Message != "" {
-			e.Msg = env.Message
+			e.Msg = c.redact(env.Message)
 		}
 	default:
 		e.Kind = KindAPIChanged

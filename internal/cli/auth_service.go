@@ -132,6 +132,10 @@ var serviceExec = func(ctx context.Context, name string, args ...string) error {
 	return exec.CommandContext(ctx, name, args...).Run()
 }
 
+// authLingerEnabled checks whether systemd linger is enabled for the user.
+// Tests replace it so enabling does not depend on host loginctl state.
+var authLingerEnabled = lingerEnabled
+
 func (a *App) authServiceChange(ctx context.Context, enable bool) error {
 	res, err := a.authServiceApply(ctx, enable)
 	if err != nil {
@@ -171,6 +175,7 @@ func (a *App) authServiceApply(ctx context.Context, enable bool) (map[string]any
 		}
 		return nil
 	}
+	var hint string
 	if enable {
 		if err := serviceProxyCheck(u.platform == "schtasks", a.Cfg.Proxy); err != nil {
 			return nil, err
@@ -196,6 +201,11 @@ func (a *App) authServiceApply(ctx context.Context, enable bool) (map[string]any
 				return nil, err
 			}
 			err = command("systemctl", "--user", "enable", "--now", u.name)
+			if err == nil && !authLingerEnabled() {
+				if lerr := serviceExec(ctx, "loginctl", "enable-linger"); lerr != nil {
+					hint = fmt.Sprintf("could not enable linger (%v); run `loginctl enable-linger` so session renewal survives logout and reboot", lerr)
+				}
+			}
 		case "launchd":
 			_ = serviceExec(ctx, "launchctl", "unload", u.files[0])
 			err = command("launchctl", "load", u.files[0])
@@ -229,5 +239,9 @@ func (a *App) authServiceApply(ctx context.Context, enable bool) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"startup_enabled": enable, "platform": u.platform, "unit": u.name, "state_dir": dir}, nil
+	res := map[string]any{"startup_enabled": enable, "platform": u.platform, "unit": u.name, "state_dir": dir}
+	if hint != "" {
+		res["hint"] = hint
+	}
+	return res, nil
 }

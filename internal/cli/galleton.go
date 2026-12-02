@@ -182,6 +182,13 @@ func managedError(err error) error {
 	case apiErr.Code == "retry_later":
 		e.Retryable = true
 		e.Msg = "Galleton could not renew the session right now and retries" + until + "; nothing was lost"
+	case apiErr.Code == "protocol_error" || apiErr.Status == http.StatusBadGateway:
+		e.Kind = wallapop.KindAPIChanged
+		e.Msg = "Galleton could not understand Wallapop's session renewal response; wallapop may have changed its auth format"
+	case apiErr.Code == "shutting_down" || apiErr.Status == http.StatusServiceUnavailable:
+		e.Kind = wallapop.KindNetwork
+		e.Retryable = true
+		e.Msg = "Galleton is restarting or temporarily unavailable; retry the command"
 	case apiErr.Status == http.StatusUnauthorized || apiErr.Status == http.StatusForbidden:
 		e.Kind = wallapop.KindAuth
 		e.Msg = "Galleton rejected local access; check api.token and the provider's allowed origins"

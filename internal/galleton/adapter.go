@@ -28,6 +28,13 @@ var adapter []byte
 // keep working and the file is replaced on the next engine start.
 const legacyAdapterSHA256 = "f6616b3b935c4fc191c4a2246f31dd94a427fdbbb2a313209dc9519f493e9287"
 
+// v060AdapterSHA256 and v060ProxiedAdapterSHA256 identify the adapters installed
+// by v0.6.0 before transient 5xx block_signatures were added.
+const (
+	v060AdapterSHA256        = "8cdd398e5efa090512e9521f752f566a190d590079ccbf9e5c66e052ab9cb516"
+	v060ProxiedAdapterSHA256 = "876a35c5fe0299412e794164b1072c6744f7a2ba9ba2847edc99acc381304cef"
+)
+
 // adapterFor renders the bundled adapter. With a proxy, the provider reads it
 // from ProxyEnv; Galleton then refuses to start when that variable is missing
 // and never falls back to a direct connection.
@@ -56,7 +63,8 @@ func adapterFor(proxied bool) []byte {
 func ownAdapter(raw []byte) bool {
 	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
 	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]) == legacyAdapterSHA256 || bytes.Equal(raw, adapterFor(false)) || bytes.Equal(raw, adapterFor(true))
+	h := hex.EncodeToString(sum[:])
+	return h == legacyAdapterSHA256 || h == v060AdapterSHA256 || h == v060ProxiedAdapterSHA256 || bytes.Equal(raw, adapterFor(false)) || bytes.Equal(raw, adapterFor(true))
 }
 
 // installAdapter writes the adapter for this proxy setting before the host

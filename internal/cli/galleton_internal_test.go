@@ -89,4 +89,20 @@ func TestManagedIDsAndErrorClassification(t *testing.T) {
 			t.Fatalf("%s: %v", code, err)
 		}
 	}
+	// 502 protocol_error indicates upstream auth shape drift -> KindAPIChanged.
+	{
+		err := managedError(&galleton.Error{Status: 502, Code: "protocol_error"})
+		var apiErr *wallapop.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != wallapop.KindAPIChanged || apiErr.Retryable {
+			t.Fatalf("protocol_error: %v", err)
+		}
+	}
+	// 503 shutting_down is transient -> retryable KindNetwork.
+	{
+		err := managedError(&galleton.Error{Status: 503, Code: "shutting_down"})
+		var apiErr *wallapop.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != wallapop.KindNetwork || !apiErr.Retryable {
+			t.Fatalf("shutting_down: %v", err)
+		}
+	}
 }

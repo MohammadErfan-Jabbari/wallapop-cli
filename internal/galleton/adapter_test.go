@@ -54,6 +54,24 @@ func TestAdapterKeepsTheCredentialFieldsOfThePreviousRelease(t *testing.T) {
 	if p["block_signatures"] == nil || p["min_interval_ms"] == nil || p["proxy_env"] != nil {
 		t.Fatalf("bundled adapter options: %v", p)
 	}
+	// Transient 5xx responses must be matched as retryable blocks rather than
+	// locking unattended sessions into terminal renewal_uncertain.
+	sigs, _ := p["block_signatures"].([]any)
+	covered := map[int]bool{}
+	for _, rawSig := range sigs {
+		sig, _ := rawSig.(map[string]any)
+		statuses, _ := sig["status"].([]any)
+		for _, s := range statuses {
+			if f, ok := s.(float64); ok {
+				covered[int(f)] = true
+			}
+		}
+	}
+	for _, code := range []int{500, 502, 503, 504} {
+		if !covered[code] {
+			t.Fatalf("block_signatures missing transient status %d: %v", code, p["block_signatures"])
+		}
+	}
 	if p := providerFields(t, adapterFor(true)); p["proxy_env"] != ProxyEnv || p["proxy"] != nil {
 		t.Fatalf("a proxied adapter must name the environment variable, never the URL: %v", p)
 	}

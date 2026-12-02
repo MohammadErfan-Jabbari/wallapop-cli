@@ -2,9 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
+	"errors"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Microck/wallapop-cli/internal/galleton"
 )
 
 func TestAuthServiceDefinitionsQuotePathsAndContainNoSecrets(t *testing.T) {
@@ -59,6 +65,49 @@ func TestAuthServiceDefinitionsFindTheSameConfig(t *testing.T) {
 	wellFormed(t, plist)
 	if !strings.Contains(plist, "<key>WALLAPOP_CONFIG</key><string>/home/u/other/config.toml</string>") {
 		t.Fatal(plist)
+	}
+}
+
+func TestAuthServiceEnableRunsLingerOnLinux(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("linger is Linux-only")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("WALLAPOP_PROXY", "")
+	t.Cleanup(UseBundledEngine())
+
+	var calls []string
+	t.Cleanup(UseServiceExec(func(name string, args ...string) error {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		if name == "loginctl" {
+			return errors.New("permission denied")
+		}
+		return nil
+	}))
+	prevLinger := authLingerEnabled
+	authLingerEnabled = func() bool { return false }
+	t.Cleanup(func() { authLingerEnabled = prevLinger })
+
+	a := &App{sessionClient: &galleton.Client{}}
+	a.Paths.CredentialsFile = filepath.Join(home, ".config", "wallapop-cli", "credentials.toml")
+	res, err := a.authServiceApply(context.Background(), true)
+	if err != nil {
+		t.Fatalf("authServiceApply enable failed: %v", err)
+	}
+	sawLinger := false
+	for _, c := range calls {
+		if c == "loginctl enable-linger" {
+			sawLinger = true
+		}
+	}
+	if !sawLinger {
+		t.Fatalf("expected loginctl enable-linger call, got %v", calls)
+	}
+	hint, _ := res["hint"].(string)
+	if !strings.Contains(hint, "loginctl enable-linger") {
+		t.Fatalf("expected non-fatal linger hint on failure, got %v", res)
 	}
 }
 
