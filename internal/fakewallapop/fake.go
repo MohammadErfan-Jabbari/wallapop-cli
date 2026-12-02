@@ -110,6 +110,7 @@ type Server struct {
 	Offers             map[string]*Offer
 	OfferRestrictions  OfferRestrictions
 	OfferDetailsStatus map[string]int // per-offer HTTP failure; zero serves current details
+	BlockOfferDetails  bool           // /bff/delivery/offer-details returns a CloudFront 403 HTML page
 	// SubscribeMessages replaces the text batch after the usual handshake and action.
 	// Nil preserves the recorded default stream; entries are complete PubNub envelopes.
 	SubscribeMessages []json.RawMessage

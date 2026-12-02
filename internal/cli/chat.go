@@ -125,7 +125,7 @@ func relTime(t time.Time) string {
 }
 
 func (a *App) chatListCmd() *cobra.Command {
-	var unread, archived bool
+	var unread, archived, hydrateOffers bool
 	var limit int
 	cmd := &cobra.Command{
 		Use: "list", Short: "List conversations, most recent first", Args: cobra.NoArgs,
@@ -146,8 +146,8 @@ func (a *App) chatListCmd() *cobra.Command {
 				}
 				inbox.Conversations = kept
 			}
-			for i := range inbox.Conversations {
-				a.Client.HydrateOffers(cmd.Context(), inbox.Conversations[i].Messages)
+			if hydrateOffers {
+				a.Client.HydrateConversationOffers(cmd.Context(), inbox.Conversations)
 			}
 			return a.Printer.Print(inboxView(inbox))
 		},
@@ -155,6 +155,7 @@ func (a *App) chatListCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&unread, "unread", false, "only conversations with unread messages")
 	cmd.Flags().BoolVar(&archived, "archived", false, "list archived conversations instead")
 	cmd.Flags().IntVar(&limit, "limit", 30, "how many conversations")
+	cmd.Flags().BoolVar(&hydrateOffers, "hydrate-offers", false, "fetch offer status cards via the delivery endpoint")
 	return cmd
 }
 
@@ -188,7 +189,13 @@ func messageText(m wallapop.Message) string {
 		return fmt.Sprintf("offer %.2f %s (%s)", m.Offer.Amount, m.Offer.Currency, strings.ToLower(m.Offer.Status))
 	}
 	if m.OfferID != "" {
-		return fmt.Sprintf("%s [offer %s: details unavailable]", m.Text, m.OfferID)
+		if m.OfferError != "" {
+			return fmt.Sprintf("%s [offer %s: details unavailable]", m.Text, m.OfferID)
+		}
+		if m.Text != "" {
+			return fmt.Sprintf("%s [offer %s]", m.Text, m.OfferID)
+		}
+		return fmt.Sprintf("[offer %s]", m.OfferID)
 	}
 	if m.Type != "" && m.Type != "text" && m.Type != "server-message" && m.Kind == "" {
 		return fmt.Sprintf("[%s] %s", m.Type, m.Text)
@@ -201,7 +208,7 @@ func messageText(m wallapop.Message) string {
 
 func (a *App) chatShowCmd() *cobra.Command {
 	var limit int
-	var noMarkRead bool
+	var noMarkRead, hydrateOffers bool
 	cmd := &cobra.Command{
 		Use: "show CONV", Short: "Show a conversation's messages, oldest first", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -234,12 +241,15 @@ func (a *App) chatShowCmd() *cobra.Command {
 					fmt.Fprintf(a.Stderr, "wallapop: could not mark as read: %v\n", err)
 				}
 			}
-			a.Client.HydrateOffers(ctx, conv.Messages)
+			if hydrateOffers {
+				a.Client.HydrateOffers(ctx, conv.Messages)
+			}
 			return a.Printer.Print(convView(conv))
 		},
 	}
 	cmd.Flags().IntVar(&limit, "limit", 30, "how many messages to show")
 	cmd.Flags().BoolVar(&noMarkRead, "no-mark-read", false, "do not mark the conversation as read")
+	cmd.Flags().BoolVar(&hydrateOffers, "hydrate-offers", false, "fetch offer status cards via the delivery endpoint")
 	return cmd
 }
 
@@ -347,7 +357,8 @@ func (a *App) chatStartCmd() *cobra.Command {
 }
 
 func (a *App) chatOpenCmd() *cobra.Command {
-	return &cobra.Command{
+	var hydrateOffers bool
+	cmd := &cobra.Command{
 		Use:   "open CONV",
 		Short: "Line-mode chat: streams incoming messages, sends what you type",
 		Long: `Line-mode chat for one conversation. Prints the recent history, then streams
@@ -370,7 +381,9 @@ With --format jsonl, incoming messages are printed as JSON objects instead.`,
 			}
 			jsonl := a.Printer.Format == output.JSONL
 			if !jsonl {
-				a.Client.HydrateOffers(ctx, conv.Messages)
+				if hydrateOffers {
+					a.Client.HydrateOffers(ctx, conv.Messages)
+				}
 				convView(conv).Pretty(a.Stdout, a.Printer.Color)
 				fmt.Fprintln(a.Stderr, output.Dim("type a message and press enter; /quit to leave", a.Printer.Color))
 			}
@@ -405,9 +418,11 @@ With --format jsonl, incoming messages are printed as JSON objects instead.`,
 					if in.Conversation != conv.Hash || in.FromSelf {
 						return
 					}
-					messages := []wallapop.Message{in.Message}
-					a.Client.HydrateOffers(ctx, messages)
-					in.Message = messages[0]
+					if hydrateOffers {
+						messages := []wallapop.Message{in.Message}
+						a.Client.HydrateOffers(ctx, messages)
+						in.Message = messages[0]
+					}
 					if jsonl {
 						_ = a.Printer.Print(in.Message)
 					} else {
@@ -479,6 +494,8 @@ With --format jsonl, incoming messages are printed as JSON objects instead.`,
 			}
 		},
 	}
+	cmd.Flags().BoolVar(&hydrateOffers, "hydrate-offers", false, "fetch offer status cards via the delivery endpoint")
+	return cmd
 }
 
 func (a *App) chatArchiveCmd() *cobra.Command {
