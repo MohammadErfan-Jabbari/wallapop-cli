@@ -112,6 +112,7 @@ func (c *Client) normalizeConversation(r rawConversation) Conversation {
 			Blocked: r.WithUser.Blocked, Rating: r.WithUser.RatingAverage, Reviews: r.WithUser.ReviewsCount},
 		Item: ChatItem{Hash: r.Item.Hash, Title: r.Item.Title, Status: r.Item.Status, Price: r.Item.Price.Amount,
 			Currency: r.Item.Price.Currency, IsMine: r.Item.IsMine, URL: c.itemURL(r.Item.Slug)},
+		Messages: make([]Message, 0, len(r.Messages.Messages)),
 		NextFrom: r.Messages.NextFrom,
 		Unread:   r.UnreadMessages,
 		Channel:  r.Channel,
@@ -157,7 +158,7 @@ func (c *Client) Inbox(ctx context.Context, archived bool, pageSize, maxMessages
 	if raw.UserHash == "" {
 		return Inbox{}, &Error{Kind: KindAPIChanged, Endpoint: "GET " + path, Msg: "inbox came back without the user hash"}
 	}
-	out := Inbox{UserHash: raw.UserHash, Unread: raw.UnreadMessages, NextFrom: raw.NextFrom}
+	out := Inbox{UserHash: raw.UserHash, Unread: raw.UnreadMessages, Conversations: make([]Conversation, 0, len(raw.Conversations)), NextFrom: raw.NextFrom}
 	for _, r := range raw.Conversations {
 		conv := c.normalizeConversation(r)
 		conv.Archived = archived

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var (
@@ -20,13 +21,38 @@ var (
 // IsHash reports whether ref looks like a Wallapop 12-character hash.
 func IsHash(ref string) bool { return hashRe.MatchString(ref) }
 
+// parseWallapopURL parses a full URL or a scheme-less host/path URL (such as
+// "es.wallapop.com/item/..." or "www.wallapop.com/user/..."). Bare hashes and
+// web slugs have no slash and return false.
+func parseWallapopURL(ref string) (*url.URL, bool) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil, false
+	}
+	if u, err := url.Parse(ref); err == nil && u.Host != "" {
+		return u, true
+	}
+	if strings.Contains(ref, "://") {
+		return nil, false
+	}
+	host, _, hasSlash := strings.Cut(ref, "/")
+	if !hasSlash || !strings.Contains(host, ".") {
+		return nil, false
+	}
+	u, err := url.Parse("https://" + ref)
+	if err != nil || u.Host == "" {
+		return nil, false
+	}
+	return u, true
+}
+
 // ItemRef accepts a hash or an item URL. Bare numeric ids cannot be resolved
 // (the item page needs the slug), so they are rejected with a hint.
 func itemSlugFromRef(ref string) (slug string, ok bool) {
-	ref = strings.TrimSpace(ref)
-	if u, err := url.Parse(ref); err == nil && u.Host != "" && strings.Contains(u.Path, "/item/") {
+	if u, ok := parseWallapopURL(ref); ok && strings.Contains(u.Path, "/item/") {
 		_, slug, _ = strings.Cut(u.Path, "/item/")
-		return strings.Trim(slug, "/"), slug != ""
+		slug = strings.Trim(slug, "/")
+		return slug, slug != ""
 	}
 	return "", false
 }
@@ -96,6 +122,12 @@ func mergeItem(page, detail Item) Item {
 	// Only the detail endpoint exposes the category attribute table, and
 	// `item edit` has to resend it or the write clears it.
 	page.Attributes = detail.Attributes
+	if page.CreatedAt.IsZero() {
+		page.CreatedAt = detail.CreatedAt
+	}
+	if page.ModifiedAt.IsZero() {
+		page.ModifiedAt = detail.ModifiedAt
+	}
 	return page
 }
 
@@ -198,6 +230,8 @@ type itemDetail struct {
 		Views     int `json:"views"`
 		Favorites int `json:"favorites"`
 	} `json:"counters"`
+	CreationDate msTime `json:"creation_date"`
+	CreatedAt    msTime `json:"created_at"`
 	ModifiedDate msTime `json:"modified_date"`
 }
 
@@ -255,6 +289,7 @@ func (c *Client) itemFromAPI(ctx context.Context, hash string) (Item, error) {
 		Favorites:   d.Counters.Favorites,
 		Images:      d.Images.bigURLs(),
 		URL:         c.itemURL(d.Slug),
+		CreatedAt:   firstNonZeroTime(d.CreationDate.Time, d.CreatedAt.Time),
 		ModifiedAt:  d.ModifiedDate.Time,
 	}, nil
 }
@@ -282,6 +317,8 @@ type itemPage struct {
 					Expired  bool `json:"expired"`
 					OnHold   bool `json:"onHold"`
 				} `json:"flags"`
+				CreationDate msTime `json:"creationDate"`
+				CreatedAt    msTime `json:"createdAt"`
 				ModifiedDate msTime `json:"modifiedDate"`
 				Views        int    `json:"views"`
 				Favorites    int    `json:"favorites"`
@@ -334,6 +371,7 @@ func (c *Client) itemFromPage(ctx context.Context, slug string) (Item, error) {
 		Favorites:   it.Favorites,
 		Images:      it.Images.bigURLs(),
 		URL:         c.itemURL(firstNonEmpty(it.Slug, slug)),
+		CreatedAt:   firstNonZeroTime(it.CreationDate.Time, it.CreatedAt.Time),
 		ModifiedAt:  it.ModifiedDate.Time,
 	}
 	if n := len(it.Taxonomies); n > 0 {
@@ -553,4 +591,13 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func firstNonZeroTime(vals ...time.Time) time.Time {
+	for _, v := range vals {
+		if !v.IsZero() {
+			return v
+		}
+	}
+	return time.Time{}
 }

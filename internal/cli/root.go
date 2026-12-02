@@ -79,6 +79,7 @@ func Execute(version string, args []string, stdin io.Reader, stdout, stderr io.W
 		}
 	}()
 	root := app.rootCmd()
+	wrapCommandTree(root)
 	root.SetArgs(args)
 	root.SetIn(stdin)
 	root.SetOut(stdout)
@@ -105,9 +106,16 @@ func Execute(version string, args []string, stdin io.Reader, stdout, stderr io.W
 	if cmd != nil {
 		path = cmd.CommandPath()
 	}
+	var ue *output.UsageError
+	var we *wallapop.Error
+	if !errors.As(err, &ue) && !errors.As(err, &we) && strings.HasPrefix(err.Error(), "unknown command ") {
+		err = output.Usagef("%s. See `%s --help`", err.Error(), path)
+	}
 	ef := output.ErrorFormat(app.flagErrorFormat)
-	if v := os.Getenv("WALLAPOP_ERROR_FORMAT"); v != "" && app.flagErrorFormat == "text" {
-		ef = output.ErrorFormat(v)
+	if !root.PersistentFlags().Changed("error-format") {
+		if v := os.Getenv("WALLAPOP_ERROR_FORMAT"); v != "" {
+			ef = output.ErrorFormat(v)
+		}
 	}
 	return output.PrintError(stderr, err, ef, version, path)
 }
@@ -171,7 +179,7 @@ Agent usage: wallapop skills get wallapop-usage`,
 // setup loads config and credentials and builds the client. It runs for every
 // command, so it must stay cheap: no network.
 func (a *App) setup(cmd *cobra.Command) error {
-	if cmd.Name() == "help" || cmd.Name() == "completion" || (cmd.Parent() != nil && cmd.Parent().Name() == "completion") {
+	if cmd.Annotations["help_only"] == "1" || cmd.Name() == "help" || cmd.Name() == "completion" || (cmd.Parent() != nil && cmd.Parent().Name() == "completion") {
 		return nil
 	}
 	format, err := output.ParseFormat(a.flagFormat)
@@ -324,6 +332,61 @@ func (a *App) readArgOrStdin(arg string) (string, error) {
 		return "", output.Usagef("stdin was empty")
 	}
 	return text, nil
+}
+
+// wrapCommandTree turns Cobra argument validation errors into UsageError
+// (exit 2) and makes non-runnable parent commands reject unknown subcommands
+// with exit 2 instead of printing help and exiting 0.
+func wrapCommandTree(root *cobra.Command) {
+	var walk func(*cobra.Command)
+	walk = func(c *cobra.Command) {
+		if c.Args != nil {
+			orig := c.Args
+			c.Args = func(cmd *cobra.Command, args []string) error {
+				if err := orig(cmd, args); err != nil {
+					var ue *output.UsageError
+					var we *wallapop.Error
+					if errors.As(err, &ue) || errors.As(err, &we) {
+						return err
+					}
+					return output.Usagef("%s. See `%s --help`", err.Error(), cmd.CommandPath())
+				}
+				return nil
+			}
+		} else if c != root && c.Run == nil && c.RunE == nil && c.HasSubCommands() {
+			c.Args = func(cmd *cobra.Command, args []string) error {
+				if len(args) > 0 {
+					return output.Usagef("unknown command %q for %q. See `%s --help`", args[0], cmd.CommandPath(), cmd.CommandPath())
+				}
+				return nil
+			}
+			if c.Annotations == nil {
+				c.Annotations = map[string]string{}
+			}
+			c.Annotations["help_only"] = "1"
+			c.RunE = func(cmd *cobra.Command, args []string) error {
+				return cmd.Help()
+			}
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(root)
+}
+
+// resolveLocation enforces that --lat and --lng are passed together when
+// either flag is explicitly set, and honors an explicit (0, 0) pair.
+func (a *App) resolveLocation(cmd *cobra.Command, lat, lng float64, radius int) (config.Location, error) {
+	hasLat := cmd.Flags().Changed("lat")
+	hasLng := cmd.Flags().Changed("lng")
+	if hasLat != hasLng {
+		return config.Location{}, output.Usagef("--lat and --lng go together. Pass both, or neither to use the profile location")
+	}
+	if hasLat && hasLng {
+		return config.Location{Lat: lat, Lng: lng, RadiusKm: radius}, nil
+	}
+	return a.location(0, 0, radius)
 }
 
 // location resolves the search centre: flags, then profile config, then the

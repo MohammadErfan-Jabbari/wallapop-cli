@@ -136,7 +136,7 @@ func (c *Client) Search(ctx context.Context, p SearchParams) (SearchPage, error)
 	if err != nil {
 		return SearchPage{}, err
 	}
-	page := SearchPage{NextPage: raw.Meta.NextPage, SearchID: resp.Header.Get("x-wallapop-search-id")}
+	page := SearchPage{Items: make([]Item, 0, len(raw.Data.Section.Payload.Items)), NextPage: raw.Meta.NextPage, SearchID: resp.Header.Get("x-wallapop-search-id")}
 	for _, it := range raw.Data.Section.Payload.Items {
 		page.Items = append(page.Items, Item{
 			Hash:        it.ID,
@@ -254,18 +254,16 @@ func ValidateExtra(extra map[string]string, filters []Filter) error {
 			return Usage("unknown filter %q. Valid keys: %s", k, strings.Join(sortedStrings(keys), ", "))
 		}
 		if len(f.Options) > 0 {
-			valid := false
+			allowed := make(map[string]bool, len(f.Options))
 			ids := make([]string, 0, len(f.Options))
 			for _, o := range f.Options {
+				allowed[o.ID] = true
 				ids = append(ids, o.ID)
-				for _, part := range strings.Split(v, ",") {
-					if part == o.ID {
-						valid = true
-					}
-				}
 			}
-			if !valid {
-				return Usage("filter %s=%s is not one of: %s", k, v, strings.Join(ids, ", "))
+			for _, part := range strings.Split(v, ",") {
+				if !allowed[part] {
+					return Usage("filter %s=%s is not one of: %s", k, v, strings.Join(ids, ", "))
+				}
 			}
 		}
 	}

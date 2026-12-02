@@ -41,8 +41,8 @@ type Item struct {
 	Favorites  int            `json:"favorites,omitempty"`
 	Images     []string       `json:"images,omitempty"`
 	URL        string         `json:"url"`
-	CreatedAt  time.Time      `json:"created_at,omitempty"`
-	ModifiedAt time.Time      `json:"modified_at,omitempty"`
+	CreatedAt  time.Time      `json:"created_at,omitzero"`
+	ModifiedAt time.Time      `json:"modified_at,omitzero"`
 }
 
 type SearchPage struct {
@@ -83,7 +83,7 @@ type User struct {
 	SellerType   string     `json:"seller_type,omitempty"`
 	Verified     bool       `json:"verified"`
 	Location     Location   `json:"location"`
-	RegisteredAt time.Time  `json:"registered_at,omitempty"`
+	RegisteredAt time.Time  `json:"registered_at,omitzero"`
 	Stats        *UserStats `json:"stats,omitempty"`
 }
 
