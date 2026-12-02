@@ -17,6 +17,9 @@ type Ext struct {
 	ExtraInfo map[string]json.RawMessage
 	// ExtraInfoStatus makes extra-info answer this HTTP status for a user.
 	ExtraInfoStatus map[string]int
+	// OfferCounteredBySeller marks offers whose latest counter came from the
+	// seller, allowing the buyer to accept them.
+	OfferCounteredBySeller map[string]bool
 	// patches records every PATCH to /api/v3/delivery/offers/{id}/....
 	patches []OfferPatch
 }
@@ -105,13 +108,23 @@ func (s *Server) extDelivery(w http.ResponseWriter, r *http.Request) bool {
 		w.WriteHeader(404)
 		return true
 	}
-	if action == "offer-price" && (!valid || body.Currency != "EUR" || body.Amount == nil || *body.Amount <= 0 || math.Abs(*body.Amount*100-math.Round(*body.Amount*100)) > 1e-8) {
+	wantCurrency := o.Currency
+	if wantCurrency == "" {
+		wantCurrency = "EUR"
+	}
+	if action == "offer-price" && (!valid || body.Currency != wantCurrency || body.Amount == nil || *body.Amount <= 0 || math.Abs(*body.Amount*100-math.Round(*body.Amount*100)) > 1e-8) {
 		w.WriteHeader(400)
 		return true
 	}
 	it := s.Items[o.ItemHash]
-	if o.Buyer != UserHash && (it == nil || it.Seller != UserHash) {
+	isBuyer := o.Buyer == UserHash
+	isSeller := it != nil && it.Seller == UserHash
+	if !isBuyer && !isSeller {
 		w.WriteHeader(403)
+		return true
+	}
+	if action == "status" && !isSeller && !s.OfferCounteredBySeller[id] {
+		writeJSON(w, 403, map[string]any{"code": 403, "message": "buyer cannot accept own offer"})
 		return true
 	}
 	if o.Status != "PENDING" {
@@ -122,6 +135,14 @@ func (s *Server) extDelivery(w http.ResponseWriter, r *http.Request) bool {
 		o.Status, o.Headline = "ACCEPTED", "Oferta aceptada"
 	} else {
 		o.Amount = *body.Amount
+		if isSeller {
+			if s.OfferCounteredBySeller == nil {
+				s.OfferCounteredBySeller = map[string]bool{}
+			}
+			s.OfferCounteredBySeller[id] = true
+		} else {
+			delete(s.OfferCounteredBySeller, id)
+		}
 	}
 	s.appendOfferMessage(o)
 	w.WriteHeader(200)

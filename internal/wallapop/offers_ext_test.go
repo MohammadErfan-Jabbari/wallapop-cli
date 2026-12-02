@@ -60,10 +60,10 @@ func TestOfferAnswerErrorPreservesForbiddenMessage(t *testing.T) {
 	const id = "6e11b01a-22cd-4aaa-8888-123456789abc"
 
 	cases := []struct {
-		name        string
-		in          *Error
-		wantKind    Kind
-		wantSubstr  string
+		name         string
+		in           *Error
+		wantKind     Kind
+		wantSubstr   string
 		forbidSubstr string
 	}{
 		{
@@ -110,7 +110,7 @@ func TestOfferAnswerErrorPreservesForbiddenMessage(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := offerAnswerError(id, tc.in)
+			out := OfferAnswerError(id, tc.in)
 			var we *Error
 			if !errors.As(out, &we) {
 				t.Fatalf("expected *Error, got %T: %v", out, out)

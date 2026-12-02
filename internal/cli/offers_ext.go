@@ -35,10 +35,12 @@ Each command changes the real offer at once, and Wallapop sends the other
 side a message about it. Both fail with exit 2 when the offer is no longer
 pending, and change nothing.`,
 	}
+	var currency string
 	counter := &cobra.Command{
-		Use: "counter OFFER_ID AMOUNT", Short: "Set a new price (EUR) on an open offer", Args: cobra.ExactArgs(2),
-		Long: `Set a new price on an open offer. AMOUNT is a positive decimal in euros
-with at most two fractional digits. The offer stays pending at the new price.`,
+		Use: "counter OFFER_ID AMOUNT", Short: "Set a new price on an open offer", Args: cobra.ExactArgs(2),
+		Long: `Set a new price on an open offer. AMOUNT is a positive decimal with at
+most two fractional digits. Currency defaults to EUR. Pass --currency for
+listings in another currency. The offer stays pending at the new price.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !wallapop.ValidOfferID(args[0]) {
 				return output.Usagef("OFFER_ID %q is not an offer id", args[0])
@@ -47,16 +49,21 @@ with at most two fractional digits. The offer stays pending at the new price.`,
 			if !offerAmountRE.MatchString(args[1]) || err != nil || math.IsInf(amount, 0) || amount <= 0 || amount > wallapop.MaxOfferAmount {
 				return output.Usagef("AMOUNT must be a positive decimal with at most two fractional digits, up to %.2f", wallapop.MaxOfferAmount)
 			}
+			curr, err := wallapop.NormalizeCurrency(currency)
+			if err != nil {
+				return err
+			}
 			if err := a.requireSession(); err != nil {
 				return err
 			}
-			res, err := a.Client.CounterOffer(cmd.Context(), args[0], amount, "EUR")
+			res, err := a.Client.CounterOffer(cmd.Context(), args[0], amount, curr)
 			if err != nil {
 				return err
 			}
 			return a.Printer.Print(offerActionView(res))
 		},
 	}
+	counter.Flags().StringVar(&currency, "currency", "EUR", "ISO 4217 currency code for AMOUNT")
 	accept := &cobra.Command{
 		Use: "accept OFFER_ID", Short: "Accept an offer", Args: cobra.ExactArgs(1),
 		Long: `Accept an offer. When you are the buyer accepting a seller's counter,

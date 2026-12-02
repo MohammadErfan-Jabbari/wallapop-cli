@@ -27,12 +27,17 @@ Wallapop opens a 24 hour window to buy the item.
 
 ## `wallapop offer counter`
 
-Set a new price (EUR) on an open offer
+Set a new price on an open offer
 
 ```bash
-wallapop offer counter OFFER_ID AMOUNT
+wallapop offer counter OFFER_ID AMOUNT [flags]
 ```
 
-Set a new price on an open offer. AMOUNT is a positive decimal in euros
-with at most two fractional digits. The offer stays pending at the new price.
+Set a new price on an open offer. AMOUNT is a positive decimal with at
+most two fractional digits. Currency defaults to EUR. Pass --currency for
+listings in another currency. The offer stays pending at the new price.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--currency` | string | `EUR` | ISO 4217 currency code for AMOUNT |
 

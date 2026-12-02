@@ -223,6 +223,13 @@ func TestOfferAcceptRejectsBuyerSelfAccept(t *testing.T) {
 	if o.Status != "PENDING" {
 		t.Fatalf("buyer self-accept changed offer status to %s", o.Status)
 	}
+	// Once the seller counters, the buyer may accept the seller's counter.
+	h.fake.OfferCounteredBySeller = map[string]bool{extOfferID: true}
+	var got offerActionOut
+	decode(t, h.must("", "offer", "accept", extOfferID).stdout, &got)
+	if got.Status != "ACCEPTED" || o.Status != "ACCEPTED" {
+		t.Fatalf("buyer accept of seller counter: out=%+v offer=%+v", got, o)
+	}
 	noDetailsRead(t, h)
 }
 
