@@ -254,5 +254,8 @@ func (s *Server) olderMessages(w http.ResponseWriter, r *http.Request) {
 		size, _ = strconv.Atoi(r.URL.Query().Get("max_messages"))
 	}
 	messages, next := messagePage(c, end, size)
+	if s.OlderMessagesStickyFrom != "" {
+		next = s.OlderMessagesStickyFrom
+	}
 	writeJSON(w, 200, map[string]any{"messages": messages, "next_from": next})
 }
