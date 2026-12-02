@@ -107,7 +107,7 @@ Accepting is not supported: it belongs to Wallapop's delivery checkout flow.`,
 						return output.Usagef("the latest offer is %s, not pending", strings.ToLower(offer.Status))
 					}
 					if err := a.Client.DeclineOffer(ctx, offer.ID); err != nil {
-						return err
+						return wallapop.OfferAnswerError(offer.ID, err)
 					}
 					offer.Status = "DECLINED"
 					offer.Headline = ""

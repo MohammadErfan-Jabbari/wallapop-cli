@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Microck/wallapop-cli/internal/fakewallapop"
 )
@@ -103,5 +104,52 @@ func TestUserExtraInfoRejectsNonObjectBody(t *testing.T) {
 	h.fake.SetExtraInfo(fakewallapop.OtherHash, `[1,2]`)
 	if r := h.run("", "user", "extra-info", fakewallapop.OtherHash); r.code != 7 {
 		t.Fatalf("api change exit = %d\n%s", r.code, r.stderr)
+	}
+}
+
+func TestUserExtraInfoIsPublicEvenWithPausedSession(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	h.daemon.mu.Lock()
+	h.daemon.tokens = map[string]string{}
+	h.daemon.pausedUntil = time.Now().Add(time.Hour)
+	h.daemon.mu.Unlock()
+
+	var got extraInfoOut
+	decode(t, h.must("", "user", "extra-info", fakewallapop.OtherHash).stdout, &got)
+	if got.User != fakewallapop.OtherHash {
+		t.Fatalf("extra-info = %+v", got)
+	}
+	reqs := h.fake.RequestsTo("/api/v3/users/" + fakewallapop.OtherHash + "/extra-info")
+	if len(reqs) != 1 || reqs[0].Auth != "" {
+		t.Fatalf("extra-info sent auth header: %+v", reqs)
+	}
+}
+
+func TestUserExtraInfoHandlesNaNAndInfWithoutCrash(t *testing.T) {
+	h := newHarness(t)
+	h.fake.SetExtraInfo(fakewallapop.OtherHash, `{"scoring_stars":"NaN","rating_average":"Inf","response_rate":"fast"}`)
+	var got extraInfoOut
+	decode(t, h.must("", "user", "extra-info", fakewallapop.OtherHash).stdout, &got)
+	if got.ResponseRate != "fast" || got.ScoringStars != nil || got.Rating != nil {
+		t.Fatalf("extra-info = %+v", got)
+	}
+	if got.Other["scoring_stars"] != "NaN" || got.Other["rating_average"] != "Inf" {
+		t.Fatalf("non-finite string fields not preserved in Other: %+v", got.Other)
+	}
+}
+
+func TestUserExtraInfoPreservesNonObjectValidationsAndUnexpectedTypes(t *testing.T) {
+	h := newHarness(t)
+	h.fake.SetExtraInfo(fakewallapop.OtherHash, `{"validations":["email","mobile"],"response_time":{"min":5}}`)
+	var got extraInfoOut
+	decode(t, h.must("", "user", "extra-info", fakewallapop.OtherHash).stdout, &got)
+	vals, ok := got.Other["validations"].([]any)
+	if !ok || len(vals) != 2 || vals[0] != "email" || vals[1] != "mobile" {
+		t.Fatalf("non-object validations lost: %+v", got.Other)
+	}
+	rt, ok := got.Other["response_time"].(map[string]any)
+	if !ok || rt["min"] != 5.0 {
+		t.Fatalf("unexpected response_time object lost: %+v", got.Other)
 	}
 }

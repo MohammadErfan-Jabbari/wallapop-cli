@@ -2,6 +2,7 @@ package wallapop
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -33,11 +34,11 @@ type Validations struct {
 	Other map[string]any `json:"other,omitempty"`
 }
 
-// UserExtraInfo returns a seller's trust data. The endpoint is public; the
-// session is sent too when there is one, as the web client does.
+// UserExtraInfo returns a seller's trust data. The endpoint is public and sends
+// no session credentials, matching User, UserItemsPage, and UserReviews.
 func (c *Client) UserExtraInfo(ctx context.Context, hash string) (ExtraInfo, error) {
 	var raw map[string]any
-	_, err := c.do(ctx, request{method: http.MethodGet, base: c.APIBase, path: "/api/v3/users/" + url.PathEscape(hash) + "/extra-info", auth: c.Tokens != nil}, &raw)
+	_, err := c.do(ctx, request{method: http.MethodGet, base: c.APIBase, path: "/api/v3/users/" + url.PathEscape(hash) + "/extra-info", auth: false}, &raw)
 	if err != nil {
 		return ExtraInfo{}, err
 	}
@@ -49,28 +50,58 @@ func (c *Client) UserExtraInfo(ctx context.Context, hash string) (ExtraInfo, err
 
 // normalizeExtraInfo maps the loosely typed payload to ExtraInfo. Wallapop's
 // unofficial API has changed value types before (a rate as text, then as a
-// number), so each field accepts text or number and ignores anything else.
+// number), so each field accepts text or number and keeps unexpected types in
+// Other instead of dropping them.
 func normalizeExtraInfo(hash string, raw map[string]any) ExtraInfo {
 	info := ExtraInfo{User: hash}
 	rest := map[string]any{}
+	keepUnexpected := func(k string, v any) {
+		if v != nil && !isNonFiniteFloat(v) {
+			rest[k] = v
+		}
+	}
 	for k, v := range raw {
 		switch k {
 		case "response_rate":
-			info.ResponseRate = looseString(v)
+			if s, ok := looseString(v); ok {
+				info.ResponseRate = s
+			} else {
+				keepUnexpected(k, v)
+			}
 		case "response_time":
-			info.ResponseTime = looseString(v)
+			if s, ok := looseString(v); ok {
+				info.ResponseTime = s
+			} else {
+				keepUnexpected(k, v)
+			}
 		case "scoring_stars":
-			info.ScoringStars = looseNumber(v)
+			if f := looseNumber(v); f != nil {
+				info.ScoringStars = f
+			} else {
+				keepUnexpected(k, v)
+			}
 		case "rating_average":
-			info.RatingAverage = looseNumber(v)
+			if f := looseNumber(v); f != nil {
+				info.RatingAverage = f
+			} else {
+				keepUnexpected(k, v)
+			}
 		case "activity_level":
-			info.ActivityLevel = looseString(v)
+			if s, ok := looseString(v); ok {
+				info.ActivityLevel = s
+			} else {
+				keepUnexpected(k, v)
+			}
 		case "validations":
 			if m, ok := v.(map[string]any); ok {
 				info.Validations = normalizeValidations(m)
+			} else {
+				keepUnexpected(k, v)
 			}
 		default:
-			rest[k] = v
+			if !isNonFiniteFloat(v) {
+				rest[k] = v
+			}
 		}
 	}
 	if len(rest) > 0 {
@@ -82,18 +113,41 @@ func normalizeExtraInfo(hash string, raw map[string]any) ExtraInfo {
 func normalizeValidations(m map[string]any) Validations {
 	var v Validations
 	rest := map[string]any{}
+	keepUnexpected := func(k string, val any) {
+		if val != nil && !isNonFiniteFloat(val) {
+			rest[k] = val
+		}
+	}
 	for k, val := range m {
 		switch k {
 		case "level":
-			v.Level = looseString(val)
+			if s, ok := looseString(val); ok {
+				v.Level = s
+			} else {
+				keepUnexpected(k, val)
+			}
 		case "email":
-			v.Email = looseBool(val)
+			if b := looseBool(val); b != nil {
+				v.Email = b
+			} else {
+				keepUnexpected(k, val)
+			}
 		case "mobile":
-			v.Mobile = looseBool(val)
+			if b := looseBool(val); b != nil {
+				v.Mobile = b
+			} else {
+				keepUnexpected(k, val)
+			}
 		case "kyc":
-			v.KYC = looseBool(val)
+			if b := looseBool(val); b != nil {
+				v.KYC = b
+			} else {
+				keepUnexpected(k, val)
+			}
 		default:
-			rest[k] = val
+			if !isNonFiniteFloat(val) {
+				rest[k] = val
+			}
 		}
 	}
 	if len(rest) > 0 {
@@ -102,22 +156,33 @@ func normalizeValidations(m map[string]any) Validations {
 	return v
 }
 
-func looseString(v any) string {
+func isNonFiniteFloat(v any) bool {
+	f, ok := v.(float64)
+	return ok && (math.IsNaN(f) || math.IsInf(f, 0))
+}
+
+func looseString(v any) (string, bool) {
 	switch x := v.(type) {
 	case string:
-		return x
+		return x, true
 	case float64:
-		return strconv.FormatFloat(x, 'f', -1, 64)
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return "", false
+		}
+		return strconv.FormatFloat(x, 'f', -1, 64), true
 	}
-	return ""
+	return "", false
 }
 
 func looseNumber(v any) *float64 {
 	switch x := v.(type) {
 	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return nil
+		}
 		return &x
 	case string:
-		if f, err := strconv.ParseFloat(x, 64); err == nil {
+		if f, err := strconv.ParseFloat(x, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return &f
 		}
 	}
