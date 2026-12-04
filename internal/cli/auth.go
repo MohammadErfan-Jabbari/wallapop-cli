@@ -232,11 +232,10 @@ func (a *App) authStatusCmd() *cobra.Command {
 			// Resolve migration before reading the locally stored session reference.
 			var valid *bool
 			if check && a.Session != nil {
-				// Galleton handing over a token proves nothing: only Wallapop
-				// accepting it does. `me show` is the cheapest authenticated call.
-				_, err := a.Client.Me(cmd.Context())
-				valid = new(bool)
-				*valid = err == nil
+				var err error
+				if valid, err = checkSession(cmd.Context(), a.Client); err != nil {
+					return err
+				}
 			}
 			if valid != nil && *valid {
 				a.noteRenewal(cmd.Context())
