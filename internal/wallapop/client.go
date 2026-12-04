@@ -328,12 +328,13 @@ func (c *Client) debugf(format string, args ...any) {
 	}
 }
 
+// snippet redacts before it truncates, so a secret cut in half cannot leak its prefix.
 func (c *Client) snippet(raw []byte) string {
-	s := strings.TrimSpace(string(raw))
+	s := c.redact(strings.TrimSpace(string(raw)))
 	if len(s) > 300 {
 		s = s[:300] + "…"
 	}
-	return c.redact(s)
+	return s
 }
 
 func (c *Client) netError(endpoint string, err error) error {
@@ -363,11 +364,23 @@ func (c *Client) statusError(endpoint string, status int, raw []byte) error {
 	switch {
 	case status == http.StatusUnauthorized:
 		e.Kind = KindAuth
-		e.Msg = "wallapop rejected the session. Run `wallapop auth login` again"
-	case status == http.StatusForbidden || status == http.StatusTooManyRequests:
+		e.Msg = "wallapop rejected the session (" + c.answer(status, env.Code, env.Message, e.Body) + "). Run `wallapop auth login` again"
+	case status == http.StatusTooManyRequests:
 		e.Kind = KindBlocked
 		e.Retryable = true
-		e.Msg = "wallapop blocked or rate-limited the request. Wait a while before retrying"
+		e.Msg = "wallapop rate-limited the request (HTTP 429). Wait a few minutes before retrying"
+	case isBotBlock(status, raw):
+		page := "an HTML page"
+		if isCloudFrontBlock(raw) {
+			page = "CloudFront page"
+		}
+		e.Kind = KindBlocked
+		e.Retryable = true
+		e.Msg = "wallapop's bot protection refused the request (HTTP 403, " + page + "). Wait a while before retrying"
+	case status == http.StatusForbidden:
+		// Wallapop's own API refusing this action, not bot protection.
+		e.Kind = KindGeneric
+		e.Msg = "wallapop refused the request (" + c.answer(status, env.Code, env.Message, e.Body) + ")"
 	case status == http.StatusNotFound || status == http.StatusGone:
 		e.Kind = KindNotFound
 		e.Msg = "wallapop has nothing at " + endpoint
@@ -389,6 +402,22 @@ func (c *Client) statusError(endpoint string, status int, raw []byte) error {
 		e.Msg = fmt.Sprintf("unexpected HTTP %d from wallapop", status)
 	}
 	return e
+}
+
+// answer names Wallapop's reply: the status, then its own code and message,
+// or the redacted body when it sent something other than its envelope.
+func (c *Client) answer(status, code int, message, body string) string {
+	s := fmt.Sprintf("HTTP %d", status)
+	if code != 0 {
+		s += fmt.Sprintf(", code %d", code)
+	}
+	switch {
+	case message != "":
+		s += ": " + c.snippet([]byte(message))
+	case code == 0 && body != "":
+		s += ": " + body
+	}
+	return s
 }
 
 // getJSON is the common read path against the API host.

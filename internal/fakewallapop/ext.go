@@ -22,6 +22,27 @@ type Ext struct {
 	OfferCounteredBySeller map[string]bool
 	// patches records every PATCH to /api/v3/delivery/offers/{id}/....
 	patches []OfferPatch
+	// FailPath answers every request to a path with a fixed failure.
+	FailPath map[string]Failure
+}
+
+// Failure is a canned non-2xx answer: a status and a raw body.
+type Failure struct {
+	Status int
+	Body   string
+}
+
+// failPath writes the canned failure for r's path and reports whether one was set.
+func (s *Server) failPath(w http.ResponseWriter, r *http.Request) bool {
+	s.mu.Lock()
+	f, ok := s.FailPath[r.URL.Path]
+	s.mu.Unlock()
+	if !ok {
+		return false
+	}
+	w.WriteHeader(f.Status)
+	io.WriteString(w, f.Body)
+	return true
 }
 
 // OfferPatch is one offer-answer PATCH the fake received.
