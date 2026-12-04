@@ -3,6 +3,7 @@ package cli_test
 import (
 	"encoding/base64"
 	"fmt"
+	"github.com/Microck/wallapop-cli/internal/fakewallapop"
 	"strings"
 	"testing"
 	"time"
@@ -82,5 +83,17 @@ func TestAuthStatusCheckReportsFalseWhenTheAPIAnswers401(t *testing.T) {
 	r := h.must("", "auth", "status", "--check")
 	if !strings.Contains(r.stdout, `"session_valid": false`) {
 		t.Fatalf("session_valid must be false when the API answers 401: %s", r.stdout)
+	}
+}
+
+// A check that cannot reach a verdict says so with its own error and exit code;
+// only Wallapop rejecting the session makes session_valid false (#21).
+func TestAuthStatusCheckFailsLoudlyWhenTheCallCannotDecide(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	h.fake.FailPath = map[string]fakewallapop.Failure{"/api/v3/users/me": {Status: 429}}
+	r := h.run("", "auth", "status", "--check")
+	if r.code != 5 || strings.Contains(r.stdout, `"session_valid": false`) {
+		t.Fatalf("a rate limit is not a dead login: exit %d\nstdout %s\nstderr %s", r.code, r.stdout, r.stderr)
 	}
 }
