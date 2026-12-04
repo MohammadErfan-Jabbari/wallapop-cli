@@ -232,7 +232,9 @@ func (a *App) authStatusCmd() *cobra.Command {
 			// Resolve migration before reading the locally stored session reference.
 			var valid *bool
 			if check && a.Session != nil {
-				_, err := a.Session.AccessToken(cmd.Context())
+				// Galleton handing over a token proves nothing: only Wallapop
+				// accepting it does. `me show` is the cheapest authenticated call.
+				_, err := a.Client.Me(cmd.Context())
 				valid = new(bool)
 				*valid = err == nil
 			}
@@ -247,7 +249,7 @@ func (a *App) authStatusCmd() *cobra.Command {
 			return a.Printer.Print(st)
 		},
 	}
-	cmd.Flags().BoolVar(&check, "check", false, "mint a token to verify the session still works")
+	cmd.Flags().BoolVar(&check, "check", false, "make one authenticated call to verify the session still works")
 	return cmd
 }
 
