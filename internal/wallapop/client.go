@@ -328,12 +328,13 @@ func (c *Client) debugf(format string, args ...any) {
 	}
 }
 
+// snippet redacts before it truncates, so a secret cut in half cannot leak its prefix.
 func (c *Client) snippet(raw []byte) string {
-	s := strings.TrimSpace(string(raw))
+	s := c.redact(strings.TrimSpace(string(raw)))
 	if len(s) > 300 {
 		s = s[:300] + "…"
 	}
-	return c.redact(s)
+	return s
 }
 
 func (c *Client) netError(endpoint string, err error) error {
@@ -412,7 +413,7 @@ func (c *Client) answer(status, code int, message, body string) string {
 	}
 	switch {
 	case message != "":
-		s += ": " + c.redact(message)
+		s += ": " + c.snippet([]byte(message))
 	case code == 0 && body != "":
 		s += ": " + body
 	}

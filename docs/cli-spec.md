@@ -498,7 +498,7 @@ and leave the previous config unchanged.
 | 2 | usage: bad flags, unknown filter key, missing location |
 | 3 | auth: no Session, Session rejected, MFA pending |
 | 4 | not found: item/user/conversation/watch |
-| 5 | blocked or rate limited (CloudFront 403, 429), or session renewal paused after one |
+| 5 | blocked or rate limited (429, a non-JSON 403 such as CloudFront's, code 100 on a new conversation), or session renewal paused after one |
 | 6 | network / timeout |
 | 7 | API changed: known endpoint returned an unexpected shape or status |
 | 130 | interrupted |

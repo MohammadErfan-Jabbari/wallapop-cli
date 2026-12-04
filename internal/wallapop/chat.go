@@ -218,7 +218,8 @@ func (c *Client) CreateConversation(ctx context.Context, itemHash string) (NewCo
 		var e *Error
 		if asError(err, &e) && e.APICode == 100 {
 			e.Kind = KindBlocked
-			e.Msg = "wallapop is not letting this account open more new conversations right now. Try again later"
+			e.Retryable = true
+			e.Msg = "wallapop is not letting this account open more new conversations right now (HTTP " + strconv.Itoa(e.Status) + ", code 100). Try again later"
 		}
 		return NewConversation{}, err
 	}
