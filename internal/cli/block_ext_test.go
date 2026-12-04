@@ -43,6 +43,13 @@ func TestChatStartRefusalNamesWallapopsAnswer(t *testing.T) {
 			want:     []string{"refused", "HTTP 403", "code 7", "You cannot contact this user"},
 			notWants: []string{"rate-limited", "blocked", "renewals are paused"},
 		},
+		{
+			name:     "403 with another JSON shape",
+			fail:     fakewallapop.Failure{Status: 403, Body: `{"error":"conversation_forbidden"}`},
+			code:     1,
+			want:     []string{"refused", "HTTP 403", "conversation_forbidden"},
+			notWants: []string{"rate-limited", "renewals are paused"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

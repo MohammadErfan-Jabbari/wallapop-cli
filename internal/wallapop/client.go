@@ -363,7 +363,7 @@ func (c *Client) statusError(endpoint string, status int, raw []byte) error {
 	switch {
 	case status == http.StatusUnauthorized:
 		e.Kind = KindAuth
-		e.Msg = "wallapop rejected the session (" + c.answer(status, env.Code, env.Message) + "). Run `wallapop auth login` again"
+		e.Msg = "wallapop rejected the session (" + c.answer(status, env.Code, env.Message, e.Body) + "). Run `wallapop auth login` again"
 	case status == http.StatusTooManyRequests:
 		e.Kind = KindBlocked
 		e.Retryable = true
@@ -379,7 +379,7 @@ func (c *Client) statusError(endpoint string, status int, raw []byte) error {
 	case status == http.StatusForbidden:
 		// Wallapop's own API refusing this action, not bot protection.
 		e.Kind = KindGeneric
-		e.Msg = "wallapop refused the request (" + c.answer(status, env.Code, env.Message) + ")"
+		e.Msg = "wallapop refused the request (" + c.answer(status, env.Code, env.Message, e.Body) + ")"
 	case status == http.StatusNotFound || status == http.StatusGone:
 		e.Kind = KindNotFound
 		e.Msg = "wallapop has nothing at " + endpoint
@@ -403,14 +403,18 @@ func (c *Client) statusError(endpoint string, status int, raw []byte) error {
 	return e
 }
 
-// answer names Wallapop's reply: the status, then its own code and message when sent.
-func (c *Client) answer(status, code int, message string) string {
+// answer names Wallapop's reply: the status, then its own code and message,
+// or the redacted body when it sent something other than its envelope.
+func (c *Client) answer(status, code int, message, body string) string {
 	s := fmt.Sprintf("HTTP %d", status)
 	if code != 0 {
 		s += fmt.Sprintf(", code %d", code)
 	}
-	if message != "" {
+	switch {
+	case message != "":
 		s += ": " + c.redact(message)
+	case code == 0 && body != "":
+		s += ": " + body
 	}
 	return s
 }
