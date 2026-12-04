@@ -494,7 +494,7 @@ and leave the previous config unchanged.
 | code | meaning |
 |---|---|
 | 0 | success (including "nothing changed") |
-| 1 | generic failure |
+| 1 | generic failure, including Wallapop's API refusing an action (a JSON or empty 403) |
 | 2 | usage: bad flags, unknown filter key, missing location |
 | 3 | auth: no Session, Session rejected, MFA pending |
 | 4 | not found: item/user/conversation/watch |
@@ -506,8 +506,11 @@ and leave the previous config unchanged.
 ## 8. Errors
 
 Text errors are one sentence, lowercase-led, consequence plus remedy. JSON envelope on stderr
-with `--error-format json`: `{code, category, retryable, message, http_status, endpoint,
-suggested_commands, issue_url}`.
+with `--error-format json`: `{code, category, retryable, message, http_status, api_code,
+endpoint, suggested_commands, issue_url}`. `api_code` is the `code` of Wallapop's own error
+body when it sent one. A refusal names what Wallapop answered, such as `(HTTP 429)`,
+`(HTTP 403, CloudFront page)` or `(HTTP 403, code 7: <its message>)`, never a guess at the
+cause.
 
 Exit 7 always prints an `issue_url` pointing at
 `https://github.com/Microck/wallapop-cli/issues/new?template=api-change.yml&...` with the

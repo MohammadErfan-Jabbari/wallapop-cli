@@ -157,6 +157,7 @@ type Envelope struct {
 	Retryable         bool     `json:"retryable"`
 	Message           string   `json:"message"`
 	HTTPStatus        int      `json:"http_status,omitempty"`
+	APICode           int      `json:"api_code,omitempty"`
 	Endpoint          string   `json:"endpoint,omitempty"`
 	SuggestedCommands []string `json:"suggested_commands,omitempty"`
 	IssueURL          string   `json:"issue_url,omitempty"`
@@ -172,6 +173,7 @@ func Classify(err error, version, command string) Envelope {
 		env.Category = we.Kind.String()
 		env.Retryable = we.Retryable
 		env.HTTPStatus = we.Status
+		env.APICode = we.APICode
 		env.Endpoint = we.Endpoint
 		switch we.Kind {
 		case wallapop.KindAuth:

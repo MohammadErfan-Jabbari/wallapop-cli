@@ -363,11 +363,23 @@ func (c *Client) statusError(endpoint string, status int, raw []byte) error {
 	switch {
 	case status == http.StatusUnauthorized:
 		e.Kind = KindAuth
-		e.Msg = "wallapop rejected the session. Run `wallapop auth login` again"
-	case status == http.StatusForbidden || status == http.StatusTooManyRequests:
+		e.Msg = "wallapop rejected the session (" + c.answer(status, env.Code, env.Message) + "). Run `wallapop auth login` again"
+	case status == http.StatusTooManyRequests:
 		e.Kind = KindBlocked
 		e.Retryable = true
-		e.Msg = "wallapop blocked or rate-limited the request. Wait a while before retrying"
+		e.Msg = "wallapop rate-limited the request (HTTP 429). Wait a few minutes before retrying"
+	case isBotBlock(status, raw):
+		page := "an HTML page"
+		if isCloudFrontBlock(raw) {
+			page = "CloudFront page"
+		}
+		e.Kind = KindBlocked
+		e.Retryable = true
+		e.Msg = "wallapop's bot protection refused the request (HTTP 403, " + page + "). Wait a while before retrying"
+	case status == http.StatusForbidden:
+		// Wallapop's own API refusing this action, not bot protection.
+		e.Kind = KindGeneric
+		e.Msg = "wallapop refused the request (" + c.answer(status, env.Code, env.Message) + ")"
 	case status == http.StatusNotFound || status == http.StatusGone:
 		e.Kind = KindNotFound
 		e.Msg = "wallapop has nothing at " + endpoint
@@ -389,6 +401,18 @@ func (c *Client) statusError(endpoint string, status int, raw []byte) error {
 		e.Msg = fmt.Sprintf("unexpected HTTP %d from wallapop", status)
 	}
 	return e
+}
+
+// answer names Wallapop's reply: the status, then its own code and message when sent.
+func (c *Client) answer(status, code int, message string) string {
+	s := fmt.Sprintf("HTTP %d", status)
+	if code != 0 {
+		s += fmt.Sprintf(", code %d", code)
+	}
+	if message != "" {
+		s += ": " + c.redact(message)
+	}
+	return s
 }
 
 // getJSON is the common read path against the API host.

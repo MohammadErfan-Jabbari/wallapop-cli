@@ -42,7 +42,7 @@ The version matters. `wallapop update` targets `MohammadErfan-Jabbari/wallapop-c
 
 - `cmd/wallapop` is the entry point. `cmd/bundle-galleton` generates the embedded engine, and `cmd/docsgen` generates the command reference.
 - `internal/cli` has one file per noun. `root.go` registers every command on an `App`, which holds the config, the client and the printer. Output goes through `internal/output`, which renders `json`, `jsonl`, `pretty` and `toon` and maps errors to exit codes 0 to 7.
-- `internal/wallapop` is the API client. `client.go` sets the request headers and turns HTTP failures into error kinds. A bare JSON 403 becomes "blocked", exit 5, so a missing header looks the same as an anti-bot block.
+- `internal/wallapop` is the API client. `client.go` sets the request headers and turns HTTP failures into error kinds. Only a 429 or a non-JSON 403 (bot protection) is "blocked", exit 5. A JSON or empty 403 is Wallapop refusing the action, exit 1, and every refusal names the HTTP status and Wallapop's own code and message (issue #19).
 - `internal/galleton` runs the Galleton session engine as a separate process that owns the encrypted vault and renews the session every 240 seconds (`adapter.json`). Upstream's ADR 0003 and `docs/galleton.md` explain the lifecycle.
 - `internal/watch` diffs a Watch's target against the last state. `internal/store` keeps watches, seen items and events in SQLite. `internal/sink` delivers events to ntfy, a webhook or an `exec` command. A Check delivers to sinks before it commits, so a crash emits the same events again rather than losing them.
 - `internal/mcp` serves the read commands over MCP on stdio.
