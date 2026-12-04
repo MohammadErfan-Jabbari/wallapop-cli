@@ -31,6 +31,14 @@ type fakeGalleton struct {
 	proxied      bool
 	pauses       []int
 	pausedUntil  time.Time
+	// bearer overrides the access token the daemon hands over. Empty means
+	// the one the fake Wallapop accepts.
+	bearer string
+	// expired makes the daemon hand over an expired JWT. A refresh clears it
+	// unless stuckExpired is set, which models a renewal that yields nothing new.
+	expired      bool
+	stuckExpired bool
+	refreshes    int
 }
 
 func enableGalleton(t *testing.T) *fakeGalleton {
@@ -141,6 +149,10 @@ func enableGalleton(t *testing.T) *fakeGalleton {
 				}
 			}
 			if parts[1] == "refresh" {
+				d.refreshes++
+				if !d.stuckExpired {
+					d.expired = false
+				}
 				_ = json.NewEncoder(w).Encode(meta)
 				return
 			}
@@ -148,8 +160,15 @@ func enableGalleton(t *testing.T) *fakeGalleton {
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in["url"] != os.Getenv("WALLAPOP_API_BASE_URL") {
 				t.Error("wrong target passed to Galleton headers")
 			}
+			token := "access-token"
+			if d.bearer != "" {
+				token = d.bearer
+			}
+			if d.expired {
+				token = testJWT(time.Now().Add(-time.Minute))
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"headers": map[string]string{
-				"Authorization": "Bearer access-token", "Cookie": "must-not-be-forwarded",
+				"Authorization": "Bearer " + token, "Cookie": "must-not-be-forwarded",
 			}})
 			return
 		}
