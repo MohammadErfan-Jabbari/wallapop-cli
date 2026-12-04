@@ -99,3 +99,25 @@ func TestChatStartRefusalEnvelopeHasAPICode(t *testing.T) {
 		t.Fatalf("envelope %+v", env)
 	}
 }
+
+// Wallapop's cap on new conversations (code 100) stays a retryable block and
+// names what Wallapop answered.
+func TestChatStartConversationCapNamesItsAnswer(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	it := h.fake.AddItem(bike("hashrefuse03", 40))
+	h.fake.FailPath = map[string]fakewallapop.Failure{conversationPath: {Status: 403, Body: `{"code":100,"message":"Too many new conversations"}`}}
+	r := h.run("", "--error-format", "json", "chat", "start", it.Hash, "hola")
+	var env struct {
+		Code      int    `json:"code"`
+		Retryable bool   `json:"retryable"`
+		Message   string `json:"message"`
+		APICode   int    `json:"api_code"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(r.stderr)), &env); err != nil {
+		t.Fatalf("stderr is not one JSON envelope: %v\n%s", err, r.stderr)
+	}
+	if env.Code != 5 || !env.Retryable || env.APICode != 100 || !strings.Contains(env.Message, "HTTP 403, code 100") {
+		t.Fatalf("envelope %+v", env)
+	}
+}
