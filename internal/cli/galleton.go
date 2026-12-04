@@ -89,7 +89,9 @@ func (s *managedSession) AccessToken(ctx context.Context) (string, error) {
 	return s.accessToken(ctx)
 }
 
-func (s *managedSession) accessToken(ctx context.Context) (string, error) {
+// bearer asks Galleton for the current bearer token and trusts it as it is.
+// accessToken (galleton_ext.go) adds the expiry check.
+func (s *managedSession) bearer(ctx context.Context) (string, error) {
 	if err := s.initialize(ctx); err != nil {
 		return "", managedError(err)
 	}
@@ -134,7 +136,7 @@ func (s *managedSession) Refresh(ctx context.Context) error {
 	if _, err := s.client.Refresh(ctx, s.id); err != nil {
 		return managedError(err)
 	}
-	_, err := s.accessToken(ctx)
+	_, err := s.renewed(ctx)
 	return err
 }
 

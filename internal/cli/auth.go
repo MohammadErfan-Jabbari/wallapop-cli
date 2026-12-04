@@ -232,9 +232,10 @@ func (a *App) authStatusCmd() *cobra.Command {
 			// Resolve migration before reading the locally stored session reference.
 			var valid *bool
 			if check && a.Session != nil {
-				_, err := a.Session.AccessToken(cmd.Context())
-				valid = new(bool)
-				*valid = err == nil
+				var err error
+				if valid, err = checkSession(cmd.Context(), a.Client); err != nil {
+					return err
+				}
 			}
 			if valid != nil && *valid {
 				a.noteRenewal(cmd.Context())
@@ -247,7 +248,7 @@ func (a *App) authStatusCmd() *cobra.Command {
 			return a.Printer.Print(st)
 		},
 	}
-	cmd.Flags().BoolVar(&check, "check", false, "mint a token to verify the session still works")
+	cmd.Flags().BoolVar(&check, "check", false, "make one authenticated call to verify the session still works")
 	return cmd
 }
 
